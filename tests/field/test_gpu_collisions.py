@@ -60,6 +60,11 @@ from firm3d.util.constants import (
 
 # collisional tracing is CUDA-only; the Metal backend also defines
 # test_gpu_interpolation but has no collisional kernels or FP64
+# TODO(metal-collisions): once Metal has collisional kernels, gate on
+# hasattr(firm3dpp, "boozer_collision_gpu_tracing") instead, and loosen the
+# comparisons for the Metal precision. The RNG streams differ from CUDA's, so
+# compare distributions (energy and pitch histograms, loss fractions), not
+# trajectories.
 HAS_CUDA = (
     hasattr(firm3dpp, "test_gpu_interpolation")
     and getattr(firm3dpp, "gpu_backend", "cuda") == "cuda"

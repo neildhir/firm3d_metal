@@ -20,6 +20,21 @@
 //
 // Only float arithmetic is used: Apple GPUs have no FP64. The host refuses
 // double-precision calls with an informative error.
+//
+// TODO(metal-precision): plan for doing better than plain float. Candidates,
+// cheapest first:
+//   1. Carry the state and t as float-float pairs (hi + lo, ~48-bit
+//      significand) only where small increments are accumulated onto large
+//      values (build_state, adjust_time), keeping interpolation and the RHS
+//      in float. This costs a few extra flops per step, not per interpolant.
+//   2. Float-float in the RHS as well, if (1) leaves the RHS roundoff as the
+//      limit. Avoid float-float in interpolate(): it is 64*n FMAs per point
+//      and the float32 table already caps the field at ~1e-7 relative.
+//   3. A structure-preserving integrator (see the TODO at the DP5 stage loop
+//      in trace_boozer).
+// Measure each step with the p_eta drift benchmark
+// (benchmarks/bench_metal_conservation.py) and the CPU comparison in
+// tests/field/test_metal.py.
 
 #include <metal_stdlib>
 
@@ -31,6 +46,13 @@ constant int PARTICLES_PER_BLOCK = 8;
 // rhs_id values; must match RhsId in metal_wrapper.mm
 constant int RHS_BOOZER_VACUUM = 0; // 6 interpolants
 constant int RHS_BOOZER = 1;        // 12 interpolants
+// TODO(metal-cartesian): add RHS_CARTESIAN_VACUUM = 2, here and in
+// metal_wrapper.mm. CUDA's GC_CartesianVacuum interpolates 7 columns
+// (B_r, B_phi, B_z, grad|B| in r/phi/z, and the signed distance to the
+// boundary; see cuda_kernel.cu::map_rhs_to_n_interpolants). It writes 5 deriv
+// outputs, and the 5th (the distance) is what the loss check reads.
+// N_DERIV_OUTPUTS is a fixed 4 throughout this file, so the derivs layout must
+// become per-rhs, or be padded to 5 for every rhs.
 constant int MAX_INTERPOLANTS = 12;
 constant int N_DERIV_OUTPUTS = 4; // Boozer guiding-center state is (x1, x2, zeta, vpar)
 
@@ -50,6 +72,10 @@ struct TraceParams {
     int rhs_id;
     int max_steps;       // DP5 steps per dispatch in the trace kernel
     int rescale_abstol;  // bool: rescale atol for the vpar component
+    // TODO(metal-collisions): the collision kick needs the background profiles
+    // (n(s) and T(s) per species, up to COLL_MAX_SPECIES; CUDA's
+    // coll_backgrounds_d) and a base RNG seed (coll_seed_d). The profiles are
+    // arrays, so pass them in their own buffer instead of growing this struct.
 };
 
 // position weights for Dormand-Prince 5 timesteps
@@ -246,6 +272,10 @@ inline void calc_derivs(int deriv_id,
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid < (uint)PARTICLES_PER_BLOCK && is_valid[tid]) {
+        // TODO(metal-cartesian): dispatch to a rhs_cartesian_vacuum ported from
+        // cuda_kernel.cu::rhs_GC_CartesianVacuum. Its stellarator-symmetry sign
+        // flips differ from Boozer's (B_r, GradAbsB_phi, GradAbsB_z), and it
+        // also writes the boundary distance as a 5th output.
         if (P.rhs_id == RHS_BOOZER_VACUUM) {
             rhs_boozer_vacuum(deriv_id, derivs + tid, x_temp + tid,
                               block_interpolants + tid, symmetry_exploited + tid,
@@ -258,6 +288,11 @@ inline void calc_derivs(int deriv_id,
     }
 }
 
+// TODO(metal-cartesian): add map_to_grid_cartesian, ported from
+// cuda_kernel.cu::map_to_grid_cartesian. It maps (x, y, z) to (r, phi, z),
+// reduces phi to one field period (grid_ranges[5]), and applies stellarator
+// symmetry when z < 0 (z -> -z, phi -> 2pi - phi), not when x2 < 0 as here.
+//
 // Map a particle position onto the interpolation grid, exploiting field
 // periodicity and stellarator symmetry; port of map_to_grid_boozer.
 inline void map_to_grid_boozer(threadgroup float* interp_pt,
@@ -310,6 +345,11 @@ inline void build_state(int deriv_id,
         int particle_id = idx % PARTICLES_PER_BLOCK;
         int state_var = idx / PARTICLES_PER_BLOCK;
 
+        // TODO(metal-precision): the stage state is state + dt*sum(a_j k_j),
+        // where the increment is orders of magnitude smaller than the state, so
+        // this float add is where most roundoff enters. Candidate for a
+        // float-float state (hi/lo) combined with a two-sum here, with the
+        // increment itself still computed in float.
         float val = state[state_var*PARTICLES_PER_BLOCK + particle_id];
         float dt_particle = dt[particle_id];
         for (int j = 0; j < deriv_id; ++j) {
@@ -321,6 +361,7 @@ inline void build_state(int deriv_id,
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid < (uint)PARTICLES_PER_BLOCK && is_valid[tid]) {
+        // TODO(metal-cartesian): choose the grid mapping by coordinate system
         map_to_grid_boozer(interp_pt, x_temp, symmetry_exploited, P, tid);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -390,6 +431,9 @@ inline void dp5_one_step(int deriv_id,
     threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
 }
 
+// TODO(metal-cartesian): add max_stepsize_cartesian,
+// dtmax = r*(pi/2)/v_total (cuda_kernel.cu::max_stepsize_cartesian).
+//
 // Maximum allowable timestep: at most a quarter revolution per step.
 inline void max_stepsize_boozer(threadgroup float* dtmax,
                                 threadgroup const float* interpolants,
@@ -403,6 +447,10 @@ inline void max_stepsize_boozer(threadgroup float* dtmax,
     dtmax[tid] = (fabs(G) / modB)*0.5f*M_PI_F / P.v_total;
 }
 
+// TODO(metal-cartesian): add check_has_left_cartesian. A particle is lost when
+// the signed distance (deriv output 4 of stage 6) is < 0; see
+// cuda_kernel.cu::check_has_left_cartesian. It reads derivs rather than state,
+// so it needs the derivs pointer and the per-rhs output stride.
 inline void check_has_left_boozer(threadgroup bool* has_left,
                                   threadgroup const float* state,
                                   uint tid) {
@@ -453,6 +501,8 @@ inline void adjust_time(threadgroup float* t,
     const bool accept = active && (max_err <= 1.0f);
     if (accept) {
         float new_val = x_temp[(state_id + 1)*PARTICLES_PER_BLOCK + p];
+        // TODO(metal-cartesian): in Cartesian coordinates state 2 is z, which
+        // must not be wrapped; make this wrap Boozer-only.
         if (state_id == 2) { // wrap zeta to [0, 2pi] to avoid large values
             new_val = fmod(new_val, 2.0f*M_PI_F);
             new_val += 2.0f*M_PI_F*(new_val < 0.0f);
@@ -480,6 +530,11 @@ inline void adjust_time(threadgroup float* t,
             if (0.5f < max_err) {
                 dt_new = dt_p;
             }
+            // TODO(metal-precision): t accumulates in float. Late in a trace
+            // dt/t can be ~1e-5 or smaller, so each add loses part of a float
+            // ulp of t. The host also casts tmax to float, and the stop test
+            // t >= tmax compares in float. A float-float t, or Kahan
+            // compensation, is cheap here.
             t[p] += dt_p;
         }
         dt_new = min(dt_new, dtmax[p]);
@@ -487,10 +542,32 @@ inline void adjust_time(threadgroup float* t,
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (accept && state_id == 0) {
+        // TODO(metal-collisions): apply the collision kick here, after an
+        // accepted step and before the loss check, as cuda_kernel.cu::adjust_time
+        // does (collision_kick: a Milstein step in (v, xi), sub-cycled, then
+        // vpar and mu written back). It needs:
+        //   - |B| at the step endpoint (CUDA stores it as an extra stage-6 deriv
+        //     output);
+        //   - the flux label (s = |(x1, x2)| in Boozer; an extra interpolant
+        //     column in Cartesian);
+        //   - a per-particle RNG. Metal has no cuRAND, so port Philox4x32-10. As
+        //     a counter-based generator, keyed by (seed, particle index) with a
+        //     per-particle draw counter in a device buffer, it stays
+        //     reproducible across dispatches without storing generator state.
+        //     It will not match CUDA's stream bit for bit, so validate
+        //     statistically.
+        // CUDA computes the kick in double; see TODO(metal-precision) and the
+        // double-only checks in catapult/tracing.py.
+        //
+        // TODO(metal-cartesian): choose check_has_left by coordinate system.
         check_has_left_boozer(has_left, state, tid);
     }
 }
 
+// TODO(metal-cartesian): generalize setup over rhs_id. For Cartesian, |B| is
+// the norm of (B_r, B_phi, B_z), not interpolant 0, and dtmax comes from
+// max_stepsize_cartesian; see cuda_kernel.cu::setup_particle.
+//
 // Compute mu, dtmax, and the initial dt where the host passed the -1 sentinel;
 // a port of setup_particle/setup_kernel for Boozer coordinates.
 kernel void setup_boozer(device const float* state_g [[buffer(0)]],
@@ -569,6 +646,14 @@ kernel void setup_boozer(device const float* state_g [[buffer(0)]],
 // bounded, fixed-assignment port of cuda_kernel.cu::particle_trace_kernel.
 // All per-particle state lives in device buffers so the host can redispatch
 // until every particle reaches tmax or leaves the plasma.
+//
+// TODO(metal-cartesian): generalize this kernel over rhs_id, since Boozer and
+// Cartesian share all of the DP5, step-control and dispatch machinery, rather
+// than adding a separate trace_cartesian. That also keeps the host dispatch
+// loop shared.
+// TODO(metal-collisions): collisional traces need extra per-particle buffers:
+// the RNG counter, and the total speed v (CUDA's v_out, reported in place of
+// mu).
 kernel void trace_boozer(device float* state_g [[buffer(0)]],
                          device const float* quadpts_arr [[buffer(1)]],
                          device float* derivs_g [[buffer(2)]],
@@ -645,6 +730,20 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
                          shape_fun_vals, block_t, block_dt, symmetry_exploited, state,
                          block_mu, needs_stage0, interp_pt, block_interpolants, P, tid);
         }
+        // TODO(metal-precision): structure-preserving alternative to adaptive
+        // DP5. The guiding-center equations are non-canonical Hamiltonian, so a
+        // symplectic method needs canonical (or near-canonical) variables, which
+        // exist in Boozer-like flux coordinates (e.g. the SIMPLE code's
+        // symplectic Euler and Gauss methods, Albert, Kasilov & Kernbichler), or
+        // else a variational integrator. Trade-offs on the GPU:
+        //   - symplecticity needs fixed steps, and this loop's adaptive dt
+        //     breaks it;
+        //   - implicit stages need per-particle Newton iterations, whose counts
+        //     diverge across a SIMD-group;
+        //   - the payoff is bounded long-time energy and p_eta error, where
+        //     float DP5 drifts secularly.
+        // Cartesian mode has no canonical coordinates readily available, so
+        // this is likely Boozer-only.
         for (int stage = 1; stage < 7; ++stage) {
             dp5_one_step(stage, x_temp, block_derivs, quadpts_arr, cell_index_start,
                          shape_fun_vals, block_t, block_dt, symmetry_exploited, state,
@@ -722,6 +821,10 @@ kernel void test_interp_boozer(device const float* quadpts_arr [[buffer(0)]],
         for (int i = 0; i < n; ++i) {
             out_arr[i] = block_interpolants[i*PARTICLES_PER_BLOCK + tid];
         }
+        // TODO(metal-cartesian): Cartesian outputs need their own symmetry
+        // correction (cuda_kernel.cu::account_for_symmetry_cartesian), and
+        // test_interp needs to take the (x, y, z) points without the
+        // pseudo-Cartesian conversion.
         if (symmetry_exploited[tid]) {
             out_arr[2] *= -1.0f; // d|B|/dtheta
             out_arr[3] *= -1.0f; // d|B|/dzeta

@@ -42,6 +42,16 @@ from tests.field.test_gpu import (
 )
 
 HAS_METAL = getattr(firm3dpp, "gpu_backend", None) == "metal"
+
+# TODO(metal-cartesian): add Cartesian tests mirroring the Boozer ones below:
+# interpolation (test_gpu_interpolation "cartesian"), RHS
+# (test_derivatives_cartesian vs the CPU), and traces vs the CPU
+# trace_particles. The "cartesian_vacuum" cases in tests/field/test_gpu.py are a
+# template.
+# TODO(metal-precision): assert_tracing_matches_cpu bounds Metal by the orbits'
+# intrinsic sensitivity. A precision improvement needs a sharper test, e.g. the
+# Metal vs CPU difference at fixed short times, and the energy/p_eta drift over
+# long times, compared with plain float.
 n_test_pts = 2000
 
 

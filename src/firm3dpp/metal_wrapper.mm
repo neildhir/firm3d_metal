@@ -43,6 +43,9 @@ constexpr int N_DERIV_OUTPUTS = 4;
 // rhs_id values; must match metal_kernel.metal
 constexpr int RHS_BOOZER_VACUUM = 0;
 constexpr int RHS_BOOZER = 1;
+// TODO(metal-cartesian): add RHS_CARTESIAN_VACUUM = 2 (must match
+// metal_kernel.metal). N_DERIV_OUTPUTS above also sizes the derivs scratch
+// buffers, and Cartesian needs 5 outputs.
 
 // Must match the struct of the same name in metal_kernel.metal.
 struct TraceParams {
@@ -62,6 +65,11 @@ struct TraceParams {
     int rescale_abstol;
 };
 
+// TODO(metal-precision): if a float-float (emulated-double) path lands, decide
+// how users select it. Routing precision="double" to it would quietly change
+// what "double" means on this backend, so a separate precision name (see
+// _PRECISIONS in catapult/field.py) is clearer. The <double> specializations
+// below would then keep throwing, or forward to the emulated path.
 [[noreturn]] void throw_no_fp64(const char* name) {
     throw std::runtime_error(
         std::string(name) +
@@ -135,6 +143,12 @@ struct MetalContext {
     id<MTLComputePipelineState> trace = nil;
     id<MTLComputePipelineState> test_interp = nil;
     id<MTLComputePipelineState> test_derivs = nil;
+    // TODO(metal-cartesian): pipelines for the Cartesian kernels, unless
+    // setup/trace/test_* are generalized over rhs_id (preferred).
+    // TODO(metal-collisions): pipelines for the collisional kernels, or one
+    // trace pipeline with collisions behind a function constant
+    // (MTLFunctionConstantValues), which compiles a specialized variant much
+    // as CUDA's `bool coll` template parameter does.
 };
 
 id<MTLComputePipelineState> make_pipeline(id<MTLDevice> device, id<MTLLibrary> library,
@@ -189,6 +203,11 @@ MetalContext& context() {
         // experiments; trajectories then differ from the safe build at the
         // roundoff level, so validate against the CPU tracer before trusting
         // results from it.
+        // TODO(metal-precision): float-float arithmetic (two-sum, and
+        // two-product via fma) is exact only if the compiler neither
+        // reassociates nor contracts those expressions. It must keep
+        // MTLMathModeSafe; check the generated code, or refuse
+        // FIRM3D_METAL_FAST_MATH when the emulated path is in use.
         options.mathMode = env_flag("FIRM3D_METAL_FAST_MATH")
                          ? MTLMathModeRelaxed : MTLMathModeSafe;
         NSError* error = nil;
@@ -392,6 +411,9 @@ vector<float> boozer_gpu_tracing<float>(py::array_t<float> quad_pts,
             state[4*i + 3] = vtang_arr[i];
         }
 
+        // TODO(metal-precision): tmax arrives in double and is cast to float
+        // here, and t is float on the GPU (see adjust_time). Keep both as
+        // float-float if t is.
         double* tmax_arr = array_ptr(tmax);
         vector<float> tmax_f(nparticles);
         for (int i = 0; i < nparticles; ++i) {
@@ -510,6 +532,20 @@ vector<double> boozer_gpu_tracing<double>(py::array_t<double>, py::array_t<doubl
     throw_no_fp64("boozer_gpu_tracing");
 }
 
+// TODO(metal-cartesian): add cartesian_gpu_tracing<float> (and a <double>
+// that throws), matching the primary template in tracing.h. It mirrors
+// boozer_gpu_tracing<float> above, except:
+//   - xyz_init is used as is (no pseudo-Cartesian conversion);
+//   - the grid is (rrange, phirange, zrange), and there is no psi0;
+//   - the output columns are (t, x, y, z, vpar, dt, mu).
+// Factor the dispatch loop above into a helper shared by both.
+//
+// TODO(metal-collisions): add boozer_collision_gpu_tracing and
+// cartesian_collision_gpu_tracing (declared in tracing.h, double-only today).
+// They upload the ThermalBackground profiles and rng_seed, reject more than
+// COLL_MAX_SPECIES species as CUDA's upload_collision_backgrounds does, and
+// return (t, x1|x, x2|y, x3|z, vpar, v, dt).
+
 template <>
 py::array_t<float> test_gpu_interpolation<float>(py::array_t<float> quad_pts,
                                                  py::array_t<double> x1_range,
@@ -524,6 +560,9 @@ py::array_t<float> test_gpu_interpolation<float>(py::array_t<float> quad_pts,
             rhs_id = RHS_BOOZER_VACUUM;
         } else if (coordinates == "boozer") {
             rhs_id = RHS_BOOZER;
+            // TODO(metal-cartesian): accept "cartesian" (7 outputs) in a
+            // branch of its own, and skip the (s, theta) -> pseudo-Cartesian
+            // conversion below for it.
         } else {
             throw std::runtime_error("test_gpu_interpolation: coordinates '" +
                                      coordinates +
@@ -651,3 +690,7 @@ py::array_t<double> test_derivatives_boozer<double>(py::array_t<double>,
                                                     bool) {
     throw_no_fp64("test_derivatives_boozer");
 }
+
+// TODO(metal-cartesian): add test_derivatives_cartesian<float> and <double>,
+// matching tracing.h, so that tests/field/test_metal.py can check the Cartesian
+// RHS against the CPU tracer before testing full traces.

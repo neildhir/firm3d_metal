@@ -18,6 +18,11 @@ from firm3d.field.boozermagneticfield import (
     ShearAlfvenWavesSuperposition,
 )
 
+# TODO(metal-precision): an emulated-double (float-float) Metal path would need
+# its own precision name here (e.g. "single-compensated"). The table can stay
+# float32, with the kernels keeping state and t in hi/lo pairs. Every consumer
+# of .dtype (casts in catapult/tracing.py, the bindings' overload choice) then
+# needs to tell "table dtype" apart from "integration precision".
 _PRECISIONS = {"double": np.float64, "single": np.float32}
 
 
@@ -238,6 +243,8 @@ class CatapultCartesianField:
 
     def __init__(self, field, surface_classifier, precision="double", flux_label=None):
         self.dtype = _dtype_from_precision(precision)
+        # TODO(metal-collisions): relax this for the Metal collisional path,
+        # whose table is float32 (with the kick in float-float or float).
         if flux_label is not None and self.dtype != np.float64:
             raise ValueError(
                 "a flux label is tabulated for collisional tracing, which runs "
@@ -246,6 +253,10 @@ class CatapultCartesianField:
         self.field = field
         self.surface_classifier = surface_classifier
         self.has_flux_label = flux_label is not None
+        # TODO(metal-cartesian): build quad_pts with _page_aligned_table, as
+        # the Boozer fields do, so the Metal backend reads the table in place
+        # instead of copying it on every launch; then pass quad_pts in
+        # _launch_cartesian.
         self.rrange, self.phirange, self.zrange, self.quad_info = cartesian_interpolant(
             field, surface_classifier, flux_label=flux_label, dtype=self.dtype
         )

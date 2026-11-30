@@ -152,6 +152,8 @@ def _launch_cartesian(
     # parallel speed, where |vpar| > vtotal would make it negative
     if np.any(mu < 0):
         _validate_parallel_speeds(parallel_speeds, vtotal)
+    # TODO(metal-cartesian): pass cfield.quad_pts (page-aligned) once
+    # CatapultCartesianField builds it; see _launch_boozer.
     out = firm3dpp.cartesian_gpu_tracing(
         quad_pts=cfield.quad_info,
         rrange=cfield.rrange,
@@ -922,6 +924,9 @@ def trace_particles_boozer_with_collisions_gpu(
         raise TypeError(
             f"field must be a CatapultBoozerField, got {type(field).__name__}"
         )
+    # TODO(metal-collisions): on firm3dpp.gpu_backend == "metal", accept the
+    # Metal collisional precision instead (see TODO(metal-precision) in
+    # catapult/field.py), and cast the arrays below to match.
     if field.dtype != np.float64:
         raise ValueError(
             "collisional tracing runs in double precision; build the field "
@@ -1015,6 +1020,8 @@ def trace_particles_cartesian_with_collisions_gpu(
             "column, so the field must be built with a flux_label; use "
             "trace_particles_cartesian_gpu for a collisionless trace"
         )
+    # TODO(metal-collisions): same backend-dependent precision check as in
+    # trace_particles_boozer_with_collisions_gpu.
     if field.dtype != np.float64:
         raise ValueError(
             "collisional tracing runs in double precision; build the field "

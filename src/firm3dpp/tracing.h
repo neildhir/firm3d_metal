@@ -175,6 +175,12 @@ vector<T> boozer_gpu_tracing(py::array_t<T> quad_pts, py::array_t<double> srange
         py::array_t<double> trange, py::array_t<double> zrange, py::array_t<T> stz_init, double m, double q, double vtotal, py::array_t<T> vtang,
         py::array_t<double> tmax, double tol, py::array_t<T> dt_in, py::array_t<T> mu_in, double psi0, int nparticles, bool vacuum);
 
+// TODO(metal-collisions): these are non-template and double-only, so Metal
+// cannot provide them as they stand. Either template them on T, like the
+// collisionless entry points (with T=float plus a float-float kick on Metal),
+// or give Metal its own float signature. Templating keeps one Python-facing
+// name across backends.
+//
 // Collisional tracing runs in double precision only: the collision
 // coefficients and the Milstein step are evaluated in double on the CPU too,
 // and the kick is small compared with the orbit step it corrects.
@@ -251,6 +257,9 @@ template<> py::array_t<float> test_gpu_interpolation<float>(py::array_t<float> q
 template<> py::array_t<double> test_gpu_interpolation<double>(py::array_t<double> quad_pts, py::array_t<double> srange, py::array_t<double> trange, py::array_t<double> zrange, py::array_t<double> loc, std::string coordinates, int n_points);
 template<> py::array_t<float> test_derivatives_boozer<float>(py::array_t<float> quad_pts, py::array_t<double> srange, py::array_t<double> trange, py::array_t<double> zrange, py::array_t<float> loc, py::array_t<float> vpar, double v_total, double m, double q, double psi0, int n_points, bool vacuum);
 template<> py::array_t<double> test_derivatives_boozer<double>(py::array_t<double> quad_pts, py::array_t<double> srange, py::array_t<double> trange, py::array_t<double> zrange, py::array_t<double> loc, py::array_t<double> vpar, double v_total, double m, double q, double psi0, int n_points, bool vacuum);
+// TODO(metal-cartesian): declare the cartesian_gpu_tracing<float/double> and
+// test_derivatives_cartesian<float/double> specializations here, once
+// metal_wrapper.mm defines them.
 // SHA-256 of the Metal sources (kernel, then wrapper) this build compiled.
 const char* metal_sources_sha256();
 #endif

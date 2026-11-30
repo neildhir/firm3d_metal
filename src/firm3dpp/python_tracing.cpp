@@ -754,6 +754,13 @@ void init_tracing(py::module_ &m){
         py::arg("vacuum")
         );
 
+    // TODO(metal-cartesian): bind cartesian_gpu_tracing and
+    // test_derivatives_cartesian (float, then double with .noconvert()), with
+    // the same argument names as the CUDA block above, so that
+    // catapult/tracing.py works unchanged.
+    // TODO(metal-collisions): bind boozer_collision_gpu_tracing and
+    // cartesian_collision_gpu_tracing. ThermalBackground and COLL_MAX_SPECIES
+    // are already bound for every backend at the top of init_tracing.
     m.attr("gpu_backend") = "metal";
     m.attr("metal_sources_sha256") = metal_sources_sha256();
 #endif
