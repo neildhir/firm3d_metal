@@ -6,7 +6,7 @@
   ],
   "extraPaths": ["benchmarks"],
   "typeCheckingMode": "standard",
-  "pythonVersion": "3.11",
+  "pythonVersion": "3.12",
   "reportMissingTypeStubs": false,
   "venvPath": ".",
   "venv": ".venv"

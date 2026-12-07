@@ -37,8 +37,8 @@ jobs:
 
       - uses: pypa/cibuildwheel@v4.3.5
         env:
-          # requires-python allows 3.9, but the fork's code needs 3.11+
-          CIBW_BUILD: cp311-macosx_arm64 cp312-macosx_arm64
+          # the fork requires Python 3.12 (pyproject.toml)
+          CIBW_BUILD: cp312-macosx_arm64
           CIBW_ARCHS_MACOS: arm64
           CIBW_BEFORE_ALL_MACOS: brew install gsl
           CIBW_ENVIRONMENT_MACOS: >-
