@@ -9,7 +9,8 @@ changes for Neil to choose from.
 - **The kernel is latency-bound, not bandwidth-bound.** For cache-sized tables (the upstream examples,
   5–9 MB) the GPU requests 220–420 GB/s of table data, 2–3.5× the M4's 120 GB/s DRAM bandwidth, so the
   caches serve the requests. Throughput is about 13 resident SIMD-groups per core (an inference) divided by
-  a per-step latency of about 14 µs (2.3 µs per RHS stage), apparently without contention. Large tables add
+  a per-step latency of about 14 µs (2.3 µs per RHS stage), apparently without contention (but large tables
+  do contend; section 11). Large tables add
   cache misses: the same alpha workload costs 2.3× more per step with a 170 MB table than with a 5 MB one.
 - **About a third of the GPU's slots do no useful work.** Of the lane-steps in SIMD-groups that are still
   stepping, 27–39% belong to particles that have already finished. A further 21–27% of attempted steps are
@@ -85,7 +86,8 @@ Bandwidth figure used: 120 GB/s, Apple's figure for the base M4's 128-bit LPDDR5
 1. **DRAM bandwidth does not bound it.** The cache-sized tables are requested at 1.9–3.5× the DRAM
    bandwidth, so most loads hit on-chip caches.
 2. **A lone SIMD-group takes 14 µs per DP5 step**, about 2.3 µs per RHS stage. Measured on the last
-   dispatches of a trace, which have 1–4 active blocks:
+   dispatches of a trace, which have 1–4 active blocks (the 2026-12-07 audit measures 20–30 µs in short
+   fixed dispatches; section 11):
    - The vacuum (5 MB) and alpha (170 MB) tables give the same lone latency.
    - So a lone group's step is not dominated by DRAM misses: its few cells stay cached.
 3. **Time per block-step is flat** from 100% down to about 25% of blocks active (vacuum 99 → 104 ns;
@@ -469,6 +471,38 @@ Not GPU changes, but bearing on the headline numbers:
    could not.
 5. Whether the README should qualify the SAW and vacuum speedups with the CPU baseline's allocation
    overhead (section 6).
+
+## 11. Revisions after the independent audit (2026-12-07)
+
+An independent audit ([audit-2026-12-07.md](audit-2026-12-07.md)) measured the kernel with a standalone
+harness and kernel variants. It corrects this report in four places:
+
+- **Large tables contend (summary, section 3).** With the 170 MB table, limiting each command buffer to
+  about 160 threadgroups makes the same kernel 14–18% faster, so fewer groups in flight would help there.
+  On cache-sized tables the same limit costs 10–18%.
+- **Item H is answerable without the Xcode counters.** The per-stage latency is the cost of the
+  cooperative threading (eight particles per 32-lane SIMD-group, about ten barriers per stage): a
+  one-thread-per-particle kernel steps a lone group in about 10 µs for 32 particles, against 20–30 µs for
+  8 today, and runs 1.1–1.45× faster at full load.
+- **Item F is undersized.** Bounded here on the Cartesian trajectories benchmark (100 launches), it is
+  worth 3–4× on the Boozer trajectories benchmarks (1000 launches), where the saved path costs that much
+  more than one launch.
+- **The lone-group latency** is 20–30 µs per step in short fixed dispatches, not 14 µs. The figure here
+  came from the last dispatches of long traces, with the GPU already in its maximum performance state.
+
+The audit also found a bug this report missed: the trajectory-saving loop relaunched particles lost late
+in a long trace (fixed 2026-12-07 in `_save_trajectories`; upstream has the same check).
+
+Decisions (Neil, 2026-12-07):
+
+- **Compile the RHS choice in (audit O4; the function constant section 9 proposes): done.** Results are
+  bitwise identical on every RHS and the collisional path.
+- **In-kernel trajectory saving (F, audit O1): scheduled** as its own piece of work.
+- **One thread per particle (H, audit O2): not now.** A kernel rewrite that gives up the line-for-line
+  correspondence with `cuda_kernel.cu`.
+- **Limiting large-table dispatches (audit O3): future work, held until it is measured on a second Apple
+  GPU.** The gain and its table-size threshold are M4 numbers, and the same limit slows cache-sized
+  tables.
 
 ## Reproducing
 
