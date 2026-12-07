@@ -49,14 +49,16 @@ class SaveTrajectoriesTests(unittest.TestCase):
         )
 
     def test_a_lost_particle_stops_at_its_loss(self) -> None:
-        for loss, traj in zip(self.loss[:-1], self.trajectories[:-1], strict=True):
+        for i, loss in enumerate(self.loss[:-1]):
+            traj = self.trajectories[i]
             with self.subTest(loss=loss):
                 # the loop sums each launch's time in float64: 2000 terms
                 np.testing.assert_allclose(traj[-1, 0], loss, rtol=1e-12)
                 self.assertEqual(len(traj), int(loss / DT_SAVE) + 1)
 
     def test_no_row_follows_a_loss(self) -> None:
-        for loss, traj in zip(self.loss[:-1], self.trajectories[:-1], strict=True):
+        for i, loss in enumerate(self.loss[:-1]):
+            traj = self.trajectories[i]
             with self.subTest(loss=loss):
                 self.assertTrue(np.all(traj[:-1, 0] < loss))
 
