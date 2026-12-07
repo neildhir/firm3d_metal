@@ -61,6 +61,7 @@ constexpr int RHS_BOOZER = 1;
 constexpr int RHS_CARTESIAN_VACUUM = 2;
 constexpr int RHS_BOOZER_VACUUM_SAW = 3;
 constexpr int RHS_BOOZER_NOK_SAW = 4;
+constexpr int N_RHS = 5;
 
 // Interpolated quantities per grid point; must match n_interpolants in
 // metal_kernel.metal.
@@ -650,9 +651,10 @@ ProfileStats& profile_stats() {
 struct MetalContext {
     id<MTLDevice> device = nil;
     id<MTLCommandQueue> queue = nil;
+    id<MTLLibrary> library = nil;
     id<MTLComputePipelineState> setup = nil;
-    id<MTLComputePipelineState> trace = nil;       // collisionless
-    id<MTLComputePipelineState> trace_coll = nil;  // collisional
+    // trace_boozer per [collisional][rhs_id], each built on first use
+    id<MTLComputePipelineState> trace[2][N_RHS] = {};
     id<MTLComputePipelineState> test_interp = nil;
     id<MTLComputePipelineState> test_derivs = nil;
     id<MTLComputePipelineState> test_coll = nil;
@@ -661,13 +663,15 @@ struct MetalContext {
 id<MTLComputePipelineState> make_pipeline(id<MTLDevice> device, id<MTLLibrary> library,
                                           NSString* name,
                                           MTLFunctionConstantValues* constants = nil) {
-    id<MTLFunction> fn = nil;
-    if (constants != nil) {
-        NSError* error = nil;
-        fn = [library newFunctionWithName:name constantValues:constants error:&error];
-    } else {
-        fn = [library newFunctionWithName:name];
+    // a function that reads a function constant must be specialised even
+    // when none is set (RHS_ID is optional: setup and the test kernels
+    // leave it unset), so every pipeline goes through constantValues
+    if (constants == nil) {
+        constants = [MTLFunctionConstantValues new];
     }
+    NSError* fn_error = nil;
+    id<MTLFunction> fn =
+        [library newFunctionWithName:name constantValues:constants error:&fn_error];
     if (fn == nil) {
         throw std::runtime_error(std::string("Metal kernel not found: ") +
                                  [name UTF8String]);
@@ -701,6 +705,45 @@ id<MTLComputePipelineState> make_pipeline(id<MTLDevice> device, id<MTLLibrary> l
     return pipeline;
 }
 
+id<MTLBuffer> make_buffer(id<MTLDevice> device, size_t bytes, const void* data,
+                          const char* what);
+
+// The kernels' shuffles and ballots take lane i of a SIMD-group to be thread
+// i of the threadgroup; make_pipeline checks the width is 32, and this checks
+// the order once, so a GPU that numbered lanes otherwise would fail here
+// instead of returning wrong results.
+void check_simd_lanes(const MetalContext& c) {
+    id<MTLComputePipelineState> probe =
+        make_pipeline(c.device, c.library, @"probe_simd_lanes");
+    id<MTLBuffer> lanes =
+        make_buffer(c.device, THREADS_PER_BLOCK*sizeof(uint32_t), nullptr, "the lane probe");
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [c.queue commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        [enc setComputePipelineState:probe];
+        [enc setBuffer:lanes offset:0 atIndex:0];
+        [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
+            threadsPerThreadgroup:MTLSizeMake(THREADS_PER_BLOCK, 1, 1)];
+        [enc endEncoding];
+        [cb commit];
+        [cb waitUntilCompleted];
+        if (cb.error != nil) {
+            throw std::runtime_error(
+                std::string("Metal command buffer failed: ") +
+                [[[cb.error localizedDescription] description] UTF8String]);
+        }
+    }
+    const uint32_t* lane = (const uint32_t*)lanes.contents;
+    for (uint32_t i = 0; i < (uint32_t)THREADS_PER_BLOCK; ++i) {
+        if (lane[i] != i) {
+            throw std::runtime_error(
+                "The Metal backend requires SIMD-group lane i to be thread i of "
+                "the threadgroup; on this GPU thread " + std::to_string(i) +
+                " is lane " + std::to_string(lane[i]));
+        }
+    }
+}
+
 MetalContext& context() {
     static MetalContext ctx = [] {
         MetalContext c;
@@ -721,28 +764,38 @@ MetalContext& context() {
                          ? MTLMathModeRelaxed : MTLMathModeSafe;
         NSError* error = nil;
         NSString* src = [NSString stringWithUTF8String:FIRM3D_METAL_KERNEL_SOURCE];
-        id<MTLLibrary> library = [c.device newLibraryWithSource:src
-                                                        options:options
-                                                          error:&error];
+        c.library = [c.device newLibraryWithSource:src options:options error:&error];
+        id<MTLLibrary> library = c.library;
         if (library == nil) {
             throw std::runtime_error(
                 std::string("Failed to compile the Metal kernels: ") +
                 [[[error localizedDescription] description] UTF8String]);
         }
         c.setup = make_pipeline(c.device, library, @"setup_boozer");
-        // trace_boozer twice, specialised on its COLLISIONAL function constant
-        for (bool collisional : {false, true}) {
-            MTLFunctionConstantValues* constants = [MTLFunctionConstantValues new];
-            [constants setConstantValue:&collisional type:MTLDataTypeBool atIndex:0];
-            (collisional ? c.trace_coll : c.trace) =
-                make_pipeline(c.device, library, @"trace_boozer", constants);
-        }
+        check_simd_lanes(c);
         c.test_interp = make_pipeline(c.device, library, @"test_interp_boozer");
         c.test_derivs = make_pipeline(c.device, library, @"test_derivs_boozer");
         c.test_coll = make_pipeline(c.device, library, @"test_collisions");
         return c;
     }();
     return ctx;
+}
+
+// trace_boozer specialised on its COLLISIONAL and RHS_ID function constants,
+// as cuda_kernel.cu instantiates one kernel per RHS and collision setting;
+// each is compiled the first time a trace needs it.
+id<MTLComputePipelineState> trace_pipeline(MetalContext& ctx, bool collisional, int rhs_id) {
+    if (rhs_id < 0 || rhs_id >= N_RHS) {
+        throw std::runtime_error("Unknown rhs_id " + std::to_string(rhs_id));
+    }
+    __strong id<MTLComputePipelineState>& pipeline = ctx.trace[collisional][rhs_id];
+    if (pipeline == nil) {
+        MTLFunctionConstantValues* constants = [MTLFunctionConstantValues new];
+        [constants setConstantValue:&collisional type:MTLDataTypeBool atIndex:0];
+        [constants setConstantValue:&rhs_id type:MTLDataTypeInt atIndex:1];
+        pipeline = make_pipeline(ctx.device, ctx.library, @"trace_boozer", constants);
+    }
+    return pipeline;
 }
 
 id<MTLBuffer> make_buffer(id<MTLDevice> device, size_t bytes, const void* data,
@@ -939,6 +992,11 @@ double run_command(id<MTLCommandQueue> queue, id<MTLComputePipelineState> pipeli
         if (prof.enabled) {
             prof.gpu_s += gpu_s;
         }
+        // a trace is thousands of these dispatches, all with the GIL held:
+        // without this, Ctrl-C would wait for the whole trace to end
+        if (PyErr_CheckSignals() != 0) {
+            throw py::error_already_set();
+        }
         return gpu_s;
     }
 }
@@ -1064,6 +1122,11 @@ vector<float> pack_waves(TraceParams& params, const char* name, double saw_omega
     params.saw_srange[1] = (float)sr[1];
     params.saw_srange[2] = (float)sr[2];
     params.saw_srange[3] = (float)((sr[1] - sr[0]) / (sr[2] - 1));
+    // the kernels divide by it (alpha = phi (m iota - n) / omega)
+    if (!(std::isfinite(saw_omega) && saw_omega != 0.0)) {
+        throw std::invalid_argument(std::string(name) +
+                                    ": saw_omega must be finite and nonzero");
+    }
     params.saw_omega = (float)saw_omega;
     params.saw_nharmonics = saw_nharmonics;
 
@@ -1161,6 +1224,27 @@ const char* metal_sources_sha256() {
 // coll_n_species > 0 and coll from pack_backgrounds) appends the speed v;
 // kicks (first_kick_rates) bounds its rates before the first kick, from
 // which its dispatches are planned.
+// The bindings take nparticles apart from the arrays, as the CUDA entry
+// points do; the kernel would read past an array shorter than that.
+static void check_particle_arrays(int nparticles, const py::array& init_pos,
+                                  const py::array& vtang, const py::array& tmax,
+                                  const py::array& dt_in, const py::array& mu_in) {
+    if (nparticles < 0) {
+        throw std::invalid_argument("nparticles must not be negative, got " +
+                                    std::to_string(nparticles));
+    }
+    const py::ssize_t n = nparticles;
+    if (init_pos.size() != 3*n || vtang.size() != n || tmax.size() != n ||
+        dt_in.size() != n || mu_in.size() != n) {
+        throw std::invalid_argument(
+            "for nparticles = " + std::to_string(n) +
+            ", the initial positions need 3 values per particle and vtang, tmax, "
+            "dt_in and mu_in one each; got " + std::to_string(init_pos.size()) + ", " +
+            std::to_string(vtang.size()) + ", " + std::to_string(tmax.size()) + ", " +
+            std::to_string(dt_in.size()) + " and " + std::to_string(mu_in.size()));
+    }
+}
+
 static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams params,
                                   py::array_t<float>& init_pos,
                                   py::array_t<float>& vtang,
@@ -1170,6 +1254,10 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                                   const vector<float>& waves = NO_WAVES,
                                   const vector<float>& coll = NO_COLLISIONS,
                                   const KickRates& kicks = KickRates()) {
+    check_particle_arrays(nparticles, init_pos, vtang, tmax, dt_in, mu_in);
+    if (nparticles == 0) {
+        return {};  // Metal has no zero-length buffers, and nothing to trace
+    }
     @autoreleasepool {
         MetalContext& ctx = context();
 
@@ -1271,7 +1359,7 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
             @[state_b, quad_b, derivs_b, mu_b, tmax_b, t_b, dt_b, dtmax_b, left_b,
               waves_b, waves_b, coll_b, draws_b, v_tot_b, t_lo_b, rate_b, state_lo_b,
               slots_b, fsal_b];
-        id<MTLComputePipelineState> trace = collisional ? ctx.trace_coll : ctx.trace;
+        id<MTLComputePipelineState> trace = trace_pipeline(ctx, collisional, params.rhs_id);
         const float* t_host = (const float*)t_b.contents;
         const float* dt_host = (const float*)dt_b.contents;
         const uint8_t* left_host = (const uint8_t*)left_b.contents;

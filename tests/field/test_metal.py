@@ -1,5 +1,7 @@
 import os
 import re
+import signal
+import time
 from collections.abc import Callable
 import subprocess
 import sys
@@ -18,6 +20,7 @@ from firm3d.catapult.field import (
 )
 from firm3d.catapult.utils import boozer_interpolant
 from firm3d.catapult.tracing import (
+    _launch_boozer,
     save_trajectories_boozer_gpu,
     trace_particles_boozer_gpu,
     trace_particles_boozer_perturbed_gpu,
@@ -1055,6 +1058,31 @@ class TestMetalTracingBoozerVacuumSAW(unittest.TestCase):
         with self.assertRaisesRegex(NotImplementedError, "nonzero phase"):
             CatapultPerturbedBoozerField(phased, 5, 5, 5, precision="single")
 
+    def test_zero_frequency_refused(self):
+        # the waves' equations divide by omega: at zero the kernels' RHS is
+        # not finite, which would surface as a misleading non-finite step
+        wave = self.saw.get_wave(0)
+        s = list(wave.phihat.get_s_basis())
+        static = ShearAlfvenWavesSuperposition(
+            [
+                ShearAlfvenHarmonic(
+                    (s, [wave.phihat(x) for x in s]),
+                    wave.Phim,
+                    wave.Phin,
+                    0.0,
+                    0.0,
+                    self.saw.B0,
+                )
+            ]
+        )
+        with self.assertRaisesRegex(ValueError, "omega must be nonzero"):
+            CatapultPerturbedBoozerField(static, 5, 5, 5, precision="single")
+
+    def test_zero_frequency_refused_by_the_bindings(self):
+        self.field.saw_omega = 0.0  # pyright: ignore[reportAttributeAccessIssue]
+        with self.assertRaisesRegex(ValueError, "saw_omega must be finite and nonzero"):
+            self.gpu_derivatives(self.time)
+
 
 @unittest.skipUnless(HAS_METAL, "Metal backend not available")
 class TestMetalTracingBoozerNoKSAW(TestMetalTracingBoozerVacuumSAW):
@@ -1466,6 +1494,70 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
         for ty in res_tys:
             self.assertLess(ty[-1, 0], self.tmax)  # flagged lost, not traced out
             self.assertGreaterEqual(ty[-1, 1], 1.0)
+
+    def launch(self, n: int) -> np.ndarray:
+        # straight to the binding, past trace_particles_boozer_gpu's own checks
+        return _launch_boozer(
+            self.cfield,
+            np.zeros((n, 3)),
+            np.zeros(n),
+            np.full(n, self.tmax),
+            np.full(n, -1.0),
+            np.full(n, -1.0),
+            MASS,
+            CHARGE,
+            np.sqrt(2 * ENERGY / MASS),
+            1e-8,
+        )
+
+    def test_empty_ensemble_returns_no_rows(self):
+        # Metal has no zero-length buffers; nothing to trace is not an error
+        self.assertEqual(self.launch(0).shape, (0, 7))
+
+    def test_arrays_shorter_than_nparticles_refused(self):
+        cfield = self.cfield
+        x = np.zeros((2, 3), dtype=np.float32)
+        short = np.zeros(2, dtype=np.float32)
+        with self.assertRaisesRegex(ValueError, "for nparticles = 3"):
+            firm3dpp.boozer_gpu_tracing(
+                quad_pts=cfield.quad_pts,
+                srange=cfield.srange,
+                trange=cfield.trange,
+                zrange=cfield.zrange,
+                stz_init=x,
+                m=MASS,
+                q=CHARGE,
+                vtotal=1.0,
+                vtang=short,
+                tmax=np.zeros(2),
+                tol=1e-8,
+                dt_in=short,
+                mu_in=short,
+                psi0=cfield.psi0,
+                nparticles=3,
+                vacuum=True,
+            )
+
+    def test_ctrl_c_interrupts_a_trace(self):
+        # a trace is thousands of dispatches with the GIL held; a signal's
+        # handler must run between them, not once the whole trace is done
+        class InterruptError(Exception):
+            pass
+
+        def interrupt(signum, frame):
+            raise InterruptError
+
+        previous = signal.signal(signal.SIGALRM, interrupt)
+        start = time.perf_counter()
+        try:
+            signal.setitimer(signal.ITIMER_REAL, 0.2)
+            with self.assertRaises(InterruptError):
+                # tens of seconds of tracing if nothing interrupts it
+                self.trace(self.stz, self.vpar, 1.0)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertLess(time.perf_counter() - start, 5.0)
 
 
 @unittest.skipUnless(HAS_METAL, "Metal backend not available")

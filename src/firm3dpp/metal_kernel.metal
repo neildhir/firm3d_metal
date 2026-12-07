@@ -17,8 +17,8 @@
 //    full threadgroups between dispatches, and each particle's
 //    first-same-as-last derivative moves with it.
 //  - CUDA __constant__ symbols become the TraceParams argument buffer, and
-//    the vacuum/finite-beta RHS choice is a uniform runtime switch
-//    (params.rhs_id) instead of a template parameter.
+//    the RHS choice, a template parameter there, is a function constant
+//    (RHS_ID) on which the host specialises each trace pipeline.
 //
 // Only float arithmetic is used: Apple GPUs have no FP64. The host refuses
 // double-precision calls with an informative error.
@@ -103,6 +103,17 @@ constant float bhat_wgts[7] = {
     -17253.0/339200.0, 22.0/525.0, -1.0/40.0
 };
 
+// The RHS choice. The host specialises each trace pipeline on it, as it
+// does on COLLISIONAL, so the compiler drops the other right-hand sides'
+// branches (3-8% faster on cache-sized tables, results unchanged); setup and
+// the test kernels leave it unset and read params.rhs_id at run time.
+constant int RHS_ID [[function_constant(1)]];
+constant bool RHS_ID_FIXED = is_function_constant_defined(RHS_ID);
+
+inline int rhs_of(constant TraceParams& P) {
+    return RHS_ID_FIXED ? RHS_ID : P.rhs_id;
+}
+
 inline bool is_saw(int rhs_id) {
     return rhs_id == RHS_BOOZER_VACUUM_SAW || rhs_id == RHS_BOOZER_NOK_SAW;
 }
@@ -121,8 +132,8 @@ inline int n_interpolants(int rhs_id) {
 // flux label, which the kick reads the background profiles at (slot 7), as
 // CUDA's collisional Cartesian layout does.
 inline int n_table_interpolants(constant TraceParams& P) {
-    const bool label = P.rhs_id == RHS_CARTESIAN_VACUUM && P.coll_n_species > 0;
-    return n_interpolants(P.rhs_id) + (label ? 1 : 0);
+    const bool label = rhs_of(P) == RHS_CARTESIAN_VACUUM && P.coll_n_species > 0;
+    return n_interpolants(rhs_of(P)) + (label ? 1 : 0);
 }
 
 // Flux functions among a Boozer table's interpolants: G and iota (vacuum);
@@ -168,7 +179,7 @@ inline void interpolate(int n,
                         threadgroup const bool* is_valid,
                         constant TraceParams& P,
                         uint tid) {
-    const int n_flux = n_flux_functions(P.rhs_id);
+    const int n_flux = n_flux_functions(rhs_of(P));
     const int n_surface = n - n_flux;
     for (int p = tid / 8; p < PARTICLES_PER_BLOCK; p += THREADS_PER_BLOCK / 8) {
         const int i = cell_index_start[3*p];
@@ -190,7 +201,7 @@ inline void interpolate(int n,
         const bool p_valid = is_valid[p];
 
         for (int z = 0; z < n_surface; ++z) {
-            const int zz = surface_slot(P.rhs_id, z);
+            const int zz = surface_slot(rhs_of(P), z);
             float local_val = 0.0f;
             if (p_valid) {
                 for (int ii = 0; ii < 4; ++ii) {
@@ -740,18 +751,18 @@ inline void calc_derivs(int deriv_id,
                 is_valid, P, tid);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    if (P.rhs_id == RHS_BOOZER_VACUUM_SAW) { // uniform: every thread takes part
+    if (rhs_of(P) == RHS_BOOZER_VACUUM_SAW) { // uniform: every thread takes part
         rhs_boozer_vacuum_saw(deriv_id, derivs, x_temp, block_interpolants,
                               symmetry_exploited, mu, is_valid, saw, P, tid);
-    } else if (P.rhs_id == RHS_BOOZER_NOK_SAW) {
+    } else if (rhs_of(P) == RHS_BOOZER_NOK_SAW) {
         rhs_boozer_nok_saw(deriv_id, derivs, x_temp, block_interpolants,
                            symmetry_exploited, mu, is_valid, saw, P, tid);
     } else if (tid < (uint)PARTICLES_PER_BLOCK && is_valid[tid]) {
-        if (P.rhs_id == RHS_BOOZER_VACUUM) {
+        if (rhs_of(P) == RHS_BOOZER_VACUUM) {
             rhs_boozer_vacuum(deriv_id, derivs + tid, x_temp + tid,
                               block_interpolants + tid, symmetry_exploited + tid,
                               mu + tid, P);
-        } else if (P.rhs_id == RHS_CARTESIAN_VACUUM) {
+        } else if (rhs_of(P) == RHS_CARTESIAN_VACUUM) {
             rhs_cartesian_vacuum(deriv_id, derivs + tid, x_temp + tid,
                                  block_interpolants + tid, symmetry_exploited + tid,
                                  mu + tid, P);
@@ -865,7 +876,7 @@ inline float build_state(int deriv_id,
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     if (tid < (uint)PARTICLES_PER_BLOCK && is_valid[tid]) {
-        if (P.rhs_id == RHS_CARTESIAN_VACUUM) {
+        if (rhs_of(P) == RHS_CARTESIAN_VACUUM) {
             map_to_grid_cartesian(interp_pt, x_temp, symmetry_exploited, P, tid);
         } else {
             map_to_grid_boozer(interp_pt, x_temp, symmetry_exploited, P, tid);
@@ -1369,7 +1380,7 @@ inline void adjust_time(threadgroup float* t,
         const float old_val = state[state_id*PARTICLES_PER_BLOCK + p];
         state_lo = collisional && state_id == 3 ? 0.0f : (new_val - old_val) - step;
         // wrap Boozer zeta to [0, 2pi] to avoid large values (Cartesian z stays)
-        if (state_id == 2 && P.rhs_id != RHS_CARTESIAN_VACUUM) {
+        if (state_id == 2 && rhs_of(P) != RHS_CARTESIAN_VACUUM) {
             new_val = fmod(new_val, 2.0f*M_PI_F);
             new_val += 2.0f*M_PI_F*(new_val < 0.0f);
         }
@@ -1429,7 +1440,7 @@ inline void adjust_time(threadgroup float* t,
         // norm of slots 0-2 of a Cartesian one. The flux label the profiles
         // are read at is the Boozer state's radius, or a Cartesian table's
         // slot 7.
-        const bool cartesian = P.rhs_id == RHS_CARTESIAN_VACUUM;
+        const bool cartesian = rhs_of(P) == RHS_CARTESIAN_VACUUM;
         const float B = cartesian
                       ? modB_cartesian(block_interpolants, x_temp, p)
                       : block_interpolants[0*PARTICLES_PER_BLOCK + p];
@@ -1450,7 +1461,7 @@ inline void adjust_time(threadgroup float* t,
         v_tot[p] = v;
     }
     if (accept && state_id == 0) {
-        if (P.rhs_id == RHS_CARTESIAN_VACUUM) {
+        if (rhs_of(P) == RHS_CARTESIAN_VACUUM) {
             check_has_left_cartesian(has_left, block_interpolants, tid);
         } else {
             check_has_left_boozer(has_left, state, tid);
@@ -1460,6 +1471,15 @@ inline void adjust_time(threadgroup float* t,
 
 // Compute mu, dtmax, and the initial dt where the host passed the -1 sentinel;
 // a port of setup_particle/setup_kernel for Boozer and Cartesian coordinates.
+// Each thread of one threadgroup records its lane in its SIMD-group: the
+// shuffles and ballots in this file take lane i to be thread i, which the
+// host checks with this once before tracing.
+kernel void probe_simd_lanes(device uint* lanes [[buffer(0)]],
+                             uint tid [[thread_index_in_threadgroup]],
+                             uint lane [[thread_index_in_simdgroup]]) {
+    lanes[tid] = lane;
+}
+
 kernel void setup_boozer(device const float* state_g [[buffer(0)]],
                          device const float* quadpts_arr [[buffer(1)]],
                          device float* mu_g [[buffer(2)]],
@@ -1514,7 +1534,7 @@ kernel void setup_boozer(device const float* state_g [[buffer(0)]],
         float v_par = state[3*PARTICLES_PER_BLOCK + tid];
         // rounding can put |v_par| an ulp or so above v_total; clamp so mu >= 0
         float v_perp2 = fmax(P.v_total*P.v_total - v_par*v_par, 0.0f);
-        float modB = P.rhs_id == RHS_CARTESIAN_VACUUM
+        float modB = rhs_of(P) == RHS_CARTESIAN_VACUUM
                    ? modB_cartesian(block_interpolants, x_temp, tid)
                    : block_interpolants[0*PARTICLES_PER_BLOCK + tid];
 
@@ -1522,7 +1542,7 @@ kernel void setup_boozer(device const float* state_g [[buffer(0)]],
             block_mu[tid] = v_perp2 / (2.0f*modB);
         }
 
-        if (P.rhs_id == RHS_CARTESIAN_VACUUM) {
+        if (rhs_of(P) == RHS_CARTESIAN_VACUUM) {
             max_stepsize_cartesian(block_dtmax, x_temp, P, tid);
         } else {
             max_stepsize_boozer(block_dtmax, block_interpolants, P, tid);
@@ -1767,14 +1787,14 @@ kernel void test_interp_boozer(device const float* quadpts_arr [[buffer(0)]],
         for (int i = 0; i < n; ++i) {
             out_arr[i] = block_interpolants[i*PARTICLES_PER_BLOCK + tid];
         }
-        if (symmetry_exploited[tid] && P.rhs_id == RHS_CARTESIAN_VACUUM) {
+        if (symmetry_exploited[tid] && rhs_of(P) == RHS_CARTESIAN_VACUUM) {
             out_arr[0] *= -1.0f; // B_r
             out_arr[4] *= -1.0f; // d|B|/dphi
             out_arr[5] *= -1.0f; // d|B|/dz
         } else if (symmetry_exploited[tid]) {
             out_arr[2] *= -1.0f; // d|B|/dtheta
             out_arr[3] *= -1.0f; // d|B|/dzeta
-            if (P.rhs_id == RHS_BOOZER && n >= 12) {
+            if (rhs_of(P) == RHS_BOOZER && n >= 12) {
                 out_arr[9] *= -1.0f; // K
             }
         }

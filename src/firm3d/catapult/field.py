@@ -201,6 +201,10 @@ class CatapultPerturbedBoozerField(_CatapultBoozerTable):
                 )
         self.saw_nharmonics = len(waves)
         self.saw_omega = waves[0].omega
+        # the guiding-center equations with waves divide by the frequency;
+        # at zero the kernels' right-hand side is not finite
+        if self.saw_omega == 0:
+            raise ValueError("the waves' frequency omega must be nonzero")
         saw_s = waves[0].phihat.get_s_basis()
         self.saw_srange = (saw_s[0], saw_s[-1], len(saw_s))
         self.saw_m = [wave.Phim for wave in waves]
