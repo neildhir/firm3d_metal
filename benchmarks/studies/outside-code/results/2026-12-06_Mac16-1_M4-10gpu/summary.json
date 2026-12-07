@@ -1254,6 +1254,17 @@
         "n_lost_near_axis": 0,
         "n_near_axis": 2,
         "min_start_s_lost": 0.6364104112637804
+      },
+      {
+        "label": "ascot-pilot-fine",
+        "n": 100,
+        "n_unresolved": 0,
+        "n_lost": 1,
+        "low": 0.00025314603297742086,
+        "high": 0.054459385392080645,
+        "n_lost_near_axis": 0,
+        "n_near_axis": 2,
+        "min_start_s_lost": 0.6364104112637804
       }
     ],
     "comparisons": [
@@ -1397,6 +1408,60 @@
             9,
             0.01,
             0.00023244558618503062
+          ]
+        ],
+        "prompt_agree": 0
+      },
+      {
+        "a": "firm3d-cpu",
+        "b": "ascot-pilot-fine",
+        "n": 100,
+        "n_excluded": 0,
+        "check": {
+          "identical": false,
+          "only_a": 0,
+          "only_b": 1,
+          "n_both": 0,
+          "loss_change": NaN,
+          "loss_change_ci": [
+            NaN,
+            NaN
+          ],
+          "time_ratio": 1.0,
+          "fate_p": 1.0,
+          "time_p": 1.0
+        },
+        "ks_statistic": NaN,
+        "ks_p": NaN,
+        "prompt": [],
+        "prompt_agree": 0
+      },
+      {
+        "a": "ascot-pilot",
+        "b": "ascot-pilot-fine",
+        "n": 100,
+        "n_excluded": 0,
+        "check": {
+          "identical": false,
+          "only_a": 0,
+          "only_b": 0,
+          "n_both": 1,
+          "loss_change": 0.0,
+          "loss_change_ci": [
+            -3.688879454113936,
+            3.688879454113936
+          ],
+          "time_ratio": 21.106268067085626,
+          "fate_p": 1.0,
+          "time_p": 1.0
+        },
+        "ks_statistic": 1.0,
+        "ks_p": 1.0,
+        "prompt": [
+          [
+            9,
+            0.00023244558618503062,
+            0.004906058853032111
           ]
         ],
         "prompt_agree": 0
@@ -1554,6 +1619,44 @@
             "rms_rel": 6.576316477731484e-05
           }
         }
+      },
+      "ascot-pilot-fine": {
+        "0-0.01": {
+          "vs_radial_interpolant": {
+            "npoints": 2,
+            "max_abs_rel": 9.00864208508434e-06,
+            "rms_rel": 6.515017860707872e-06
+          },
+          "vs_traced_interpolant": {
+            "npoints": 2,
+            "max_abs_rel": 4.127203618908837e-05,
+            "rms_rel": 3.067611600499444e-05
+          }
+        },
+        "0.01-0.05": {
+          "vs_radial_interpolant": {
+            "npoints": 15,
+            "max_abs_rel": 1.1321364769223408e-05,
+            "rms_rel": 4.880919381882646e-06
+          },
+          "vs_traced_interpolant": {
+            "npoints": 15,
+            "max_abs_rel": 5.6235132146698064e-05,
+            "rms_rel": 1.754068444599782e-05
+          }
+        },
+        "0.05-1": {
+          "vs_radial_interpolant": {
+            "npoints": 83,
+            "max_abs_rel": 2.665116571809456e-05,
+            "rms_rel": 7.48214866494174e-06
+          },
+          "vs_traced_interpolant": {
+            "npoints": 83,
+            "max_abs_rel": 2.6665244785339937e-05,
+            "rms_rel": 7.478613769177681e-06
+          }
+        }
       }
     },
     "flux_check": {
@@ -1562,6 +1665,12 @@
         "n_nan": 0,
         "max_abs_ds": 0.0009835483626893238,
         "rms_ds": 0.00024810685396249284
+      },
+      "ascot-pilot-fine": {
+        "npoints": 100,
+        "n_nan": 0,
+        "max_abs_ds": 0.0003313525181635954,
+        "rms_ds": 0.0001911499718893019
       }
     },
     "missing": [

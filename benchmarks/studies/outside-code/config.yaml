@@ -130,6 +130,9 @@ cases:
         ENDCOND_WALLHIT: 0 # the dummy wall plays no part
       runs: # nparticles defaults to the case's
         ascot-pilot: {nparticles: 100}
+        # the pilot on a grid twice as fine each way (cells of about 4.5 cm,
+        # not 9): does ASCOT5's loss of marker 9 at 0.23 ms come from its grid?
+        ascot-pilot-fine: {nparticles: 100, field: {nr: 200, nz: 200, nphi: 180}}
         ascot: {}
     comparisons:
       - {a: firm3d-cpu, b: firm3d-gpu}
@@ -140,3 +143,5 @@ cases:
       - {a: symplectic, b: ascot}
       - {a: firm3d-cpu, b: symplectic-pilot}
       - {a: firm3d-cpu, b: ascot-pilot}
+      - {a: firm3d-cpu, b: ascot-pilot-fine}
+      - {a: ascot-pilot, b: ascot-pilot-fine}

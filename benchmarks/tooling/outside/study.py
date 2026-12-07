@@ -41,7 +41,7 @@ CASE_KEYS = {
 }
 CASE_REQUIRED = CASE_KEYS - {"ensemble_sha256", "chartmap", "vmec_inversion", "ascot"}
 CASE_ASCOT_KEYS = {"field", "options", "runs"}
-ASCOT_RUN_KEYS = {"nparticles"}
+ASCOT_RUN_KEYS = {"nparticles", "field"}
 SIMPLE_FIELDS = ("chartmap", "wout")
 CHARTMAP_KEYS = {"nrho", "ntheta", "nzeta"}
 INVERSION_KEYS = {"tol_m", "max_iter"}
@@ -289,6 +289,11 @@ class AscotCase:
     field: dict[str, Any]  # vmec_sts keyword arguments (grid, psipad, psifill_factor)
     options: dict[str, Any]  # ASCOT5 options over a5py's defaults
     runs: dict[str, int]  # run name -> markers, dimensionless
+    run_fields: dict[str, dict[str, Any]]  # run name -> its changes to field
+
+    def field_for(self, run: str) -> dict[str, Any]:
+        """The vmec_sts arguments of one run: the case's, with the run's changes."""
+        return {**self.field, **self.run_fields.get(run, {})}
 
 
 def ascot_case(where: str, entry: dict[str, Any], nparticles: int) -> AscotCase:
@@ -304,7 +309,9 @@ def ascot_case(where: str, entry: dict[str, Any], nparticles: int) -> AscotCase:
     check_keys(f"{where} ascot", section, CASE_ASCOT_KEYS, CASE_ASCOT_KEYS)
     if entry["simple_field"] != "wout":
         raise StudyConfigError(f"{where} ascot: ASCOT5 needs the case's wout file")
+    field = dict(section["field"])
     runs = {}
+    run_fields = {}
     for name, run in section["runs"].items():
         check_keys(f"{where} ascot run {name}", run, ASCOT_RUN_KEYS, set())
         runs[str(name)] = int(run.get("nparticles", nparticles))
@@ -312,7 +319,13 @@ def ascot_case(where: str, entry: dict[str, Any], nparticles: int) -> AscotCase:
             raise StudyConfigError(
                 f"{where} ascot run {name}: 0 < markers <= the case's"
             )
-    return AscotCase(dict(section["field"]), dict(section["options"]), runs)
+        if "field" in run:
+            # a run may vary the case's field (a finer grid), not add to it
+            check_keys(
+                f"{where} ascot run {name} field", run["field"], set(field), set()
+            )
+            run_fields[str(name)] = dict(run["field"])
+    return AscotCase(field, dict(section["options"]), runs, run_fields)
 
 
 @dataclass(frozen=True)

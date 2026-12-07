@@ -52,8 +52,13 @@ full 10 ms; FIRM3D's orbit of it reaches at most s = 0.905. The starts
 agree (ρ² against s to 2.5e-4 rms) and both codes trace the field with
 the same pitch convention. ASCOT5's |B| at the starts is off by 6.6e-5
 rms, about 30 times SIMPLE's, which fits its field grid (100 × 100 × 90,
-about 9 cm cells); a pilot on a finer grid would test that. Until then
-no 5,000-marker ASCOT5 run is made or compared.
+about 9 cm cells). A pilot on a grid twice as fine each way (200 × 200 ×
+180, 2026-12-07) cuts that error ninefold, to 7.5e-6 rms, and ASCOT5 then
+loses marker 9 at 4.9 ms instead of 0.23 ms, crossing ρ = 1 by 6e-4
+instead of 1.6e-3; no other marker's fate changes. So the grid matters,
+but at this resolution it does not yet account for the loss of a marker
+whose FIRM3D orbit stays inside s = 0.905. Until a finer grid settles it,
+no 5,000-marker ASCOT5 run is compared.
 
 ## Which field: the benchmark's `boozmn` file, not the `wout` file
 

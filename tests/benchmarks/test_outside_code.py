@@ -395,11 +395,21 @@ class StudyConfig(unittest.TestCase):
         self.assertIsNotNone(ascot_case)
         if ascot_case is not None:
             self.assertEqual(ascot_case.runs, {"pilot": 100, "full": parsed.nparticles})
+            self.assertEqual(ascot_case.field_for("full"), {"phimin": 0, "phimax": 90})
+        # a run may change the case's field, here for a finer grid
+        case["ascot"]["runs"]["fine"] = {"nparticles": 100, "field": {"phimax": 45}}
+        ascot_case = st.Study.from_config(raw).cases["wistell-a"].ascot
+        self.assertIsNotNone(ascot_case)
+        if ascot_case is not None:
+            self.assertEqual(ascot_case.field_for("fine"), {"phimin": 0, "phimax": 45})
+            self.assertEqual(ascot_case.field_for("pilot"), {"phimin": 0, "phimax": 90})
         # a wout field takes no chartmap grid, and needs the inversion; ASCOT5
-        # runs need distinct names and the case's markers at most
+        # runs need distinct names and the case's markers at most, and may
+        # change only keys the case's field has
         for edit in (
             lambda c: c["ascot"]["runs"].update(symplectic={}),
             lambda c: c["ascot"]["runs"].update(big={"nparticles": 10**9}),
+            lambda c: c["ascot"]["runs"].update(odd={"field": {"nrr": 200}}),
             lambda c: c.update(chartmap={"nrho": 50, "ntheta": 48, "nzeta": 96}),
             lambda c: c.pop("vmec_inversion"),
             lambda c: c["simple_runs"]["symplectic"].update(

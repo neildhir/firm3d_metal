@@ -126,7 +126,7 @@ def setup(case: st.Case, run: str, out_dir: Path, work: Path) -> None:
     np.savez(run_dir / GC_MARKERS, **markers)
     spec = {
         "wout": bc.input_path(base.equilibrium_file()),
-        "field": case.ascot.field,
+        "field": case.ascot.field_for(run),
         "markers": str(run_dir / GC_MARKERS),
         "options": case.ascot.options,
     }
@@ -158,7 +158,7 @@ def collect(
         "run": run,
         "nparticles": n,
         "tmax_s": case.tmax_s,
-        "field": case.ascot.field,
+        "field": case.ascot.field_for(run),
         "options": case.ascot.options,
         "ascot": {
             "repository": study.ascot.repository,
