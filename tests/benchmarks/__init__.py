@@ -8,11 +8,8 @@ The fork's code targets Python 3.11+, and upstream's CI also runs 3.9 and
 """
 
 import sys
-import unittest
 from pathlib import Path
 
-if sys.version_info < (3, 11):
-    raise unittest.SkipTest("the benchmark tooling needs Python 3.11+")
 
 BENCH_DIR = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCH_DIR) not in sys.path:

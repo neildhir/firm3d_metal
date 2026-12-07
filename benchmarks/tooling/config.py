@@ -17,7 +17,7 @@ BenchmarkConfig.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from tooling import common as bc
 from tooling import kinds
@@ -69,8 +69,6 @@ KIND_KEYS = {
 }
 HELICITY_KEYS = frozenset({"m", "n"})
 EXECUTION_KEYS = frozenset({"cpu_rank_memory_gb"})
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -237,7 +235,7 @@ class BenchmarkConfig:
         return default if self.glance_title is None else self.glance_title
 
 
-def given(value: T | None, what: str) -> T:
+def given[T](value: T | None, what: str) -> T:
     """value, which a kind that reads it always has.
 
     Raises

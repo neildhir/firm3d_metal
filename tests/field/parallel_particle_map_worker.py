@@ -107,9 +107,9 @@ def check_tracers_match_serial() -> None:
     }
     for name, trace in traces.items():
         parallel, serial = trace(comm), trace(None)
-        for got, want in zip(parallel, serial):
+        for got, want in zip(parallel, serial, strict=True):
             assert len(got) == N, name
-            for g, w in zip(got, want):
+            for g, w in zip(got, want, strict=True):
                 assert np.array_equal(g, w, equal_nan=True), name
 
 

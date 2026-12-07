@@ -462,7 +462,12 @@ class PassingPoincare:
 
         if not s_profile:
             for s_traj, theta_traj, _vpar_traj, t_traj, peta_traj in zip(
-                self.s_all, self.thetas_all, self.vpars_all, self.t_all, self.peta_all
+                self.s_all,
+                self.thetas_all,
+                self.vpars_all,
+                self.t_all,
+                self.peta_all,
+                strict=True,
             ):
                 if (
                     len(s_traj) < 2
@@ -483,7 +488,11 @@ class PassingPoincare:
                 init_peta.append(np.mean(peta_traj))
         else:
             for s_traj, theta_traj, _vpar_traj, t_traj in zip(
-                self.s_all, self.thetas_all, self.vpars_all, self.t_all
+                self.s_all,
+                self.thetas_all,
+                self.vpars_all,
+                self.t_all,
+                strict=True,
             ):
                 if (
                     len(s_traj) < 2
@@ -1340,7 +1349,11 @@ class TrappedPoincare:
         omega_b = []
         init_s = []
         for s_traj, _chi_traj, eta_traj, t_traj in zip(
-            self.s_all, self.chis_all, self.etas_all, self.t_all
+            self.s_all,
+            self.chis_all,
+            self.etas_all,
+            self.t_all,
+            strict=True,
         ):
             if (
                 len(s_traj) < 2

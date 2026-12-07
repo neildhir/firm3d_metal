@@ -448,7 +448,7 @@ class TestSaving(unittest.TestCase):
         saved = self.trace(n * dt_save, dt_save)
         for k in (3, 7):
             ends = self.trace(k * dt_save)
-            for traj, end in zip(saved, ends):
+            for traj, end in zip(saved, ends, strict=True):
                 if traj[-1, 0] < n * dt_save:
                     continue  # lost before the end
                 np.testing.assert_array_equal(traj[:, 0], np.arange(n + 1) * dt_save)
@@ -460,7 +460,7 @@ class TestSaving(unittest.TestCase):
         bgs = TestCartesianCollisions.backgrounds_for_tests()
         plain = self.trace(3e-5, None, bgs)
         saving = self.trace(3e-5, 1e-6, bgs)
-        for a, b in zip(plain, saving):
+        for a, b in zip(plain, saving, strict=True):
             np.testing.assert_array_equal(a[-1], b[-1])
 
     def test_collisions_need_a_flux_label(self):

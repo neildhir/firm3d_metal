@@ -665,7 +665,10 @@ def distributions_plot(
     ]
     histogram_figure(
         series,
-        [(v, color, style) for v, (_, color, style) in zip(variables, curves)],
+        [
+            (v, color, style)
+            for v, (_, color, style) in zip(variables, curves, strict=True)
+        ],
         DISTRIBUTION_AXES,
         f"Final states of {cfg.ensemble().nparticles:,} markers, "
         f"confined at tmax\n{workload(cfg, tmax)}",

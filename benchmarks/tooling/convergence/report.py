@@ -324,7 +324,10 @@ def draw_losses(
     x = np.array([r.spec.resolution * x_offset(r.spec, scan) for r in runs])
     y = np.array([100 * r.loss.fraction for r in runs])
     err = np.array(
-        [[y_ - 100 * r.loss.low, 100 * r.loss.high - y_] for r, y_ in zip(runs, y)]
+        [
+            [y_ - 100 * r.loss.low, 100 * r.loss.high - y_]
+            for r, y_ in zip(runs, y, strict=True)
+        ]
     ).T
     ax.errorbar(
         x,

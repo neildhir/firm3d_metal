@@ -450,7 +450,9 @@ class TestInterpolatedBoozerFieldSaveLoad(unittest.TestCase):
                 len(res_tys_loaded),
                 msg="Tracing with loaded field must produce same trajectories",
             )
-            for i, (ty_orig, ty_loaded) in enumerate(zip(res_tys_orig, res_tys_loaded)):
+            for i, (ty_orig, ty_loaded) in enumerate(
+                zip(res_tys_orig, res_tys_loaded, strict=True)
+            ):
                 np.testing.assert_allclose(
                     ty_orig,
                     ty_loaded,
@@ -563,7 +565,9 @@ class TestInterpolatedBoozerFieldSaveLoad(unittest.TestCase):
                 len(res_tys_loaded),
                 msg="Perturbed loaded field tracing must produce same trajectories",
             )
-            for i, (ty_orig, ty_loaded) in enumerate(zip(res_tys_orig, res_tys_loaded)):
+            for i, (ty_orig, ty_loaded) in enumerate(
+                zip(res_tys_orig, res_tys_loaded, strict=True)
+            ):
                 np.testing.assert_allclose(
                     ty_orig,
                     ty_loaded,

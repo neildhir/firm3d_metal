@@ -45,9 +45,6 @@ docs = [
 
 [tool.ruff]
 line-length = 88
-# lint as upstream firm3d does (it supports Python 3.9): a 3.12 target would
-# have ruff rewrite upstream's code, which the fork keeps mergeable
-target-version = "py39"
 exclude = [
     "thirdparty/",
     "build/",

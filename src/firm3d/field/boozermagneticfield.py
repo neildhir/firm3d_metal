@@ -1,6 +1,5 @@
 import os.path
 import warnings
-from typing import Union
 
 import numpy as np
 from booz_xform import Booz_xform
@@ -3871,7 +3870,7 @@ class ShearAlfvenWavesSuperposition(
         cls,
         eigenvector: AE3DEigenvector,
         B0: BoozerMagneticField,
-        max_dB_normal_by_B0: Union[float, None] = None,
+        max_dB_normal_by_B0: float | None = None,
         minor_radius_meters=1.7,
         phase=0.0,
     ):
@@ -3974,7 +3973,7 @@ class ShearAlfvenWavesSuperposition(
         cls,
         eigenvector: FAR3DEigenvector,
         B0: BoozerMagneticField,
-        max_dB_normal_by_B0: Union[float, None] = None,
+        max_dB_normal_by_B0: float | None = None,
         minor_radius_meters=1.7,
         phase=0.0,
     ):
