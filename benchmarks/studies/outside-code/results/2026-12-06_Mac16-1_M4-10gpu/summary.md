@@ -247,16 +247,23 @@ studies/outside-code/coil-wout.yaml's first 5000 markers, 0.01 s; prompt losses:
 | rk45 | 5000 | 0 | 1 (0.02%) | 0.00–0.11% | 0 of 153 | 0.767 | 384 s |
 | ascot-pilot | 100 | 0 | 1 (1.00%) | 0.03–5.45% | 0 of 2 | 0.636 | 14 s |
 | ascot-pilot-fine | 100 | 0 | 1 (1.00%) | 0.03–5.45% | 0 of 2 | 0.636 | 21 s |
+| ascot-pilot-300 | 100 | 0 | 0 (0.00%) | 0.00–3.62% | 0 of 2 | nan | 31 s |
+| ascot | 5000 | 0 | 9 (0.18%) | 0.08–0.34% | 0 of 153 | 0.612 | 561 s |
 
 | b against a | Markers | Excluded | Lost a / b | Only a / only b | Change in lost (95%) | McNemar p | KS D (p) | Prompt lost in both |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | firm3d-gpu vs firm3d-cpu | 5000 | 0 | 1 / 1 | 0 / 0 | +0% (-369% to +369%) | 1 | 1.00 (1) | 1 of 1 |
 | symplectic vs firm3d-cpu | 5000 | 0 | 1 / 1 | 0 / 0 | +0% (-369% to +369%) | 1 | 1.00 (1) | 1 of 1 |
 | rk45 vs firm3d-cpu | 5000 | 0 | 1 / 1 | 0 / 0 | +0% (-369% to +369%) | 1 | 1.00 (1) | 1 of 1 |
+| ascot vs firm3d-cpu | 5000 | 0 | 1 / 9 | 0 / 8 | +800% (+167% to +inf%) | 0.0078 | 0.89 (0.4) | 1 of 1 |
+| ascot vs firm3d-gpu | 5000 | 0 | 1 / 9 | 0 / 8 | +800% (+167% to +inf%) | 0.0078 | 0.89 (0.4) | 1 of 1 |
+| ascot vs symplectic | 5000 | 0 | 1 / 9 | 0 / 8 | +800% (+167% to +inf%) | 0.0078 | 0.89 (0.4) | 1 of 1 |
 | symplectic-pilot vs firm3d-cpu | 100 | 0 | 0 / 0 | 0 / 0 | +0% (+nan% to +nan%) | 1 | nan (nan) | 0 of 0 |
 | ascot-pilot vs firm3d-cpu | 100 | 0 | 0 / 1 | 0 / 1 | +nan% (+nan% to +nan%) | 1 | nan (nan) | 0 of 1 |
 | ascot-pilot-fine vs firm3d-cpu | 100 | 0 | 0 / 1 | 0 / 1 | +nan% (+nan% to +nan%) | 1 | nan (nan) | 0 of 0 |
 | ascot-pilot-fine vs ascot-pilot | 100 | 0 | 1 / 1 | 0 / 0 | +0% (-369% to +369%) | 1 | 1.00 (1) | 0 of 1 |
+| ascot-pilot-300 vs firm3d-cpu | 100 | 0 | 0 / 0 | 0 / 0 | +0% (+nan% to +nan%) | 1 | nan (nan) | 0 of 0 |
+| ascot-pilot-300 vs ascot-pilot-fine | 100 | 0 | 1 / 0 | 1 / 0 | -100% (-100% to +0%) | 1 | nan (nan) | 0 of 0 |
 
 Prompt losses, firm3d-gpu vs firm3d-cpu (marker: start s; loss times [ms], survivors at tmax):
 
@@ -275,6 +282,24 @@ Prompt losses, rk45 vs firm3d-cpu (marker: start s; loss times [ms], survivors a
 | Marker | Start s | t a | t b |
 | --- | --- | --- | --- |
 | 3697 | 0.7669 | 0.09968 | 0.09984 |
+
+Prompt losses, ascot vs firm3d-cpu (marker: start s; loss times [ms], survivors at tmax):
+
+| Marker | Start s | t a | t b |
+| --- | --- | --- | --- |
+| 3697 | 0.7669 | 0.09968 | 0.00858 |
+
+Prompt losses, ascot vs firm3d-gpu (marker: start s; loss times [ms], survivors at tmax):
+
+| Marker | Start s | t a | t b |
+| --- | --- | --- | --- |
+| 3697 | 0.7669 | 0.09997 | 0.00858 |
+
+Prompt losses, ascot vs symplectic (marker: start s; loss times [ms], survivors at tmax):
+
+| Marker | Start s | t a | t b |
+| --- | --- | --- | --- |
+| 3697 | 0.7669 | 0.09996 | 0.00858 |
 
 Prompt losses, ascot-pilot vs firm3d-cpu (marker: start s; loss times [ms], survivors at tmax):
 
@@ -307,6 +332,12 @@ Prompt losses, ascot-pilot-fine vs ascot-pilot (marker: start s; loss times [ms]
 | ascot-pilot-fine | 0-0.01 | 2 | 9.01e-06 / 4.13e-05 | 6.52e-06 / 3.07e-05 |
 | ascot-pilot-fine | 0.01-0.05 | 15 | 1.13e-05 / 5.62e-05 | 4.88e-06 / 1.75e-05 |
 | ascot-pilot-fine | 0.05-1 | 83 | 2.67e-05 / 2.67e-05 | 7.48e-06 / 7.48e-06 |
+| ascot-pilot-300 | 0-0.01 | 2 | 1.20e-05 / 4.43e-05 | 8.58e-06 / 3.20e-05 |
+| ascot-pilot-300 | 0.01-0.05 | 15 | 1.29e-05 / 5.37e-05 | 4.85e-06 / 1.69e-05 |
+| ascot-pilot-300 | 0.05-1 | 83 | 3.64e-05 / 3.64e-05 | 7.72e-06 / 7.71e-06 |
+| ascot | 0-0.01 | 153 | 1.34e-04 / 4.73e-04 | 3.93e-05 / 1.85e-04 |
+| ascot | 0.01-0.05 | 663 | 3.94e-05 / 9.39e-05 | 5.35e-06 / 1.43e-05 |
+| ascot | 0.05-1 | 4184 | 4.00e-04 / 4.00e-04 | 1.31e-05 / 1.31e-05 |
 
 rho^2 at the starts, ASCOT5 against FIRM3D's s:
 
@@ -314,5 +345,5 @@ rho^2 at the starts, ASCOT5 against FIRM3D's s:
 | --- | --- | --- | --- | --- |
 | ascot-pilot | 100 | 0 | 9.84e-04 | 2.48e-04 |
 | ascot-pilot-fine | 100 | 0 | 3.31e-04 | 1.91e-04 |
-
-Not filed yet: ascot.
+| ascot-pilot-300 | 100 | 0 | 3.06e-04 | 1.92e-04 |
+| ascot | 5000 | 0 | 1.38e-03 | 2.07e-04 |

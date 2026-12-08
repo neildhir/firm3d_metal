@@ -59,10 +59,17 @@ rms, about 30 times SIMPLE's, which fits its field grid (100 × 100 × 90,
 about 9 cm cells). A pilot on a grid twice as fine each way (200 × 200 ×
 180, 2026-12-07) cuts that error ninefold, to 7.5e-6 rms, and ASCOT5 then
 loses marker 9 at 4.9 ms instead of 0.23 ms, crossing ρ = 1 by 6e-4
-instead of 1.6e-3; no other marker's fate changes. So the grid matters,
-but at this resolution it does not yet account for the loss of a marker
-whose FIRM3D orbit stays inside s = 0.905. Until a finer grid settles it,
-no 5,000-marker ASCOT5 run is compared.
+instead of 1.6e-3; no other marker's fate changes. On a grid three times
+as fine (300 × 300 × 270) ASCOT5 keeps marker 9 for the full 10 ms, as
+FIRM3D and SIMPLE do, so the pilot's loss came from the field grid.
+
+The 5,000-marker run on the 200 × 200 × 180 grid (561 s) loses 9 markers
+to FIRM3D's 1 (McNemar p = 0.008). Both codes lose marker 3697 promptly
+(ASCOT5 at 0.009 ms, FIRM3D at 0.10 ms). The other 8 are lost by ASCOT5
+alone, all late (1.4–9.8 ms) and from mid-radius starts (s = 0.61–0.82).
+Marker 9 is among them, lost at 4.9 ms as in the 200³ pilot, and the 300³
+grid keeps it. So this run is not yet resolved in the grid. The next step
+is the same 5,000 markers on the 300³ grid.
 
 ## Which field: the benchmark's `boozmn` file, not the `wout` file
 
@@ -269,10 +276,10 @@ series (`tooling/outside/vmec.py`; the run folder's
 `start_inversion.json` gives the residual and the shift in s between
 booz_xform's and VMEC's radial labels).
 
-## ASCOT5 (coil-wout case only; pilot run, unresolved)
+## ASCOT5 (coil-wout case only; unresolved)
 
 ASCOT5's VMEC route (a5py's `vmec_sts`) needs a `wout` file, so it can
-check FIRM3D only on the coil equilibrium. Prepared, not yet built:
+check FIRM3D only on the coil equilibrium. Built and run as follows:
 
 - Source: ascot4fusion/ascot5 `main` at 24be846a (tag 5.6.4), built in
   a copy of the clone (the build writes into the source tree) with
@@ -280,7 +287,7 @@ check FIRM3D only on the coil equilibrium. Prepared, not yet built:
   include and library folders in `FLAGS`. ASCOT5 calls only HDF5's
   long-standing API (H5LT, `H5Gcreate2`/`H5Dcreate2`, and the
   deprecated `H5Gget_objinfo`, which HDF5 2.3 still exports), so the
-  2.x headers are not expected to break it; unverified until built.
+  2.x headers do not break it: it builds and runs.
 - a5py: an editable install of the same copy in a scratch uv project
   (numpy, scipy, h5py, unyt, wurlitzer, xmlschema, netCDF4 1.7.2). At
   this commit `import a5py` fails until `libascot.so` is built
