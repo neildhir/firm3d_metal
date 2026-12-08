@@ -1,0 +1,38 @@
+# Study "cuda-100k": the Metal GPU against upstream's CUDA runs on all of
+# their 100,000 alphas. Each case traces one suite benchmark's whole sampled
+# population on Metal (its field, table, particle, seeded sampling and Metal
+# tolerance, read from benchmarks/suite/<benchmark>/config.yaml), so its
+# particles are the reference run's, and compares them particle by particle
+# with that run's double and single traces (benchmarks/references/). GPU only:
+# the CPU tracer would take hours per case at this size. Not part of
+# run_benchmark.py --all: run it as the README says. Each filed run records
+# this whole file, the benchmark config, and the git state.
+
+description: Metal against upstream's CUDA runs, all 100,000 alphas
+
+reference: perlmutter-a100 # a file of benchmarks/references/, without .yaml
+
+cases:
+  # nparticles: the reference run's particles, the benchmark's population, dimensionless
+  # tmax_s: tracing time [s], the reference run's
+  # cuda_summary: the reference run's summary (loss fractions, tracing times), in its data_dir
+  upstream-boozer-vacuum: # the pilot: cheapest, simplest physics
+    benchmark: upstream-boozer-vacuum
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_boozer_vacuum_tracing_results.json
+  upstream-saw:
+    benchmark: upstream-saw
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_boozer_saw_tracing_results.json
+  upstream-saw-nok:
+    benchmark: upstream-saw-nok
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_saw_nok_tracing_results.json
+  upstream-boozer-finitebeta:
+    benchmark: upstream-boozer-finitebeta
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_boozer_finitebeta_tracing_results.json
