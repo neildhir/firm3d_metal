@@ -34,13 +34,41 @@ roundoff alone produces. Before comparing, it checks two things:
 **Data.** The reference data are not in the repository (see the reference
 file). Without them a run stops before tracing, and the report stops too.
 
-## Answer
+## Answer (M4 MacBook Pro, 2026-12-08)
 
-Not run yet. The plumbing was piloted on the first 2,000 particles of each
-case (M4, 2026-12-08). Every case's starts match the reference's. Metal lost
-9.7% (vacuum), 13.1% (SAW), 16.3% (SAW without K) and 10.7% (finite beta)
-of them, against CUDA's 10.4%, 11.9%, 16.7% and 10.9% of 100,000. It took
-1.5–4.1 s per case, at a peak of 0.37 GB.
+**Metal loses the same share of particles as CUDA, and disagrees with it
+particle by particle no more than CUDA disagrees with itself.** The full
+tables are in
+[results/2026-12-08_Mac16-1_M4-10gpu/summary.md](results/2026-12-08_Mac16-1_M4-10gpu/summary.md).
+
+| Case | Lost: Metal / CUDA double / CUDA single | Fates differ: Metal vs CUDA double | CUDA double vs single |
+| --- | --- | --- | --- |
+| vacuum | 10,385 / 10,434 / 10,422 | 7,339 (p 0.58) | 7,254 (p 0.90) |
+| SAW | 11,903 / 11,866 / 11,858 | 8,717 (p 0.70) | 8,730 (p 0.94) |
+| SAW without K | 16,701 / 16,740 / 16,691 | 9,835 (p 0.70) | 9,987 (p 0.63) |
+| finite beta | 10,919 / 10,918 / 10,858 | 7,197 (p 1.0) | 7,324 (p 0.49) |
+
+- **Loss fractions.** Metal's are within 0.05 percentage points of CUDA
+  double's, well inside each other's 95% intervals (±0.2 points). Against
+  CUDA double, Metal loses between 0.5% fewer and 0.3% more particles. The
+  95% intervals of these changes all hold zero and span about ±1.5%.
+- **Particle by particle.** At 10 ms these orbits are chaotic: CUDA double
+  and CUDA single, which differ only in roundoff, disagree on the fate of
+  7–10% of the particles. Metal disagrees with CUDA double on the same
+  share. The disagreements split evenly between the two directions (McNemar
+  p 0.58–1.0), and the median loss time of particles lost in both traces
+  agrees to within 2 parts in 10,000.
+- **Speed.** Metal traced 100,000 particles in 46 s (vacuum), 126 s (SAW),
+  88 s (SAW without K) and 110 s (finite beta). The A100 is faster:
+  - in single precision, by 3.0–6.0×;
+  - in double precision, by 2.1–3.5×.
+
+  This is a 10-core laptop GPU against a data-centre GPU. Both times cover
+  the tracing only, not the field or table builds. Finite beta is relatively
+  the slowest on Metal: 2.4× the vacuum case's time, where CUDA's single
+  takes 1.75×.
+
+Each case peaked at 0.33–0.38 GB of memory.
 
 ## Running it
 
@@ -63,6 +91,3 @@ study resumes where it stopped. Each run writes two files:
 `report` writes `summary.md` and `summary.json`. The study is not part of
 `run_benchmark.py --all`, and CI runs only its unit tests
 (`tests/benchmarks/test_cuda100k_study.py`).
-
-Extrapolated from the suite's Metal timings at 5,000 particles, a case
-should take about 1–2 minutes on an M4 at 100,000 particles.

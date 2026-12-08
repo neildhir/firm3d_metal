@@ -1,0 +1,314 @@
+{
+  "upstream-boozer-vacuum": {
+    "traces": [
+      {
+        "label": "Metal single",
+        "wall_s": 45.71090602874756,
+        "n_lost": 10385,
+        "nparticles": 100000,
+        "low": 0.10196572511733328,
+        "high": 0.10575728650673936
+      },
+      {
+        "label": "CUDA double",
+        "wall_s": 16.516105695045553,
+        "n_lost": 10434,
+        "nparticles": 100000,
+        "low": 0.10245177372475936,
+        "high": 0.10625120926956771
+      },
+      {
+        "label": "CUDA single",
+        "wall_s": 10.524354167981073,
+        "n_lost": 10422,
+        "nparticles": 100000,
+        "low": 0.10233274020554586,
+        "high": 0.10613024979999376
+      }
+    ],
+    "comparisons": [
+      {
+        "a": "CUDA double",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 3694,
+        "only_b": 3645,
+        "n_both": 6740,
+        "loss_change": -0.004696185547249377,
+        "loss_change_ci": [
+          -0.02043906131718395,
+          0.011571841851494697
+        ],
+        "time_ratio": 1.0000281089753231,
+        "fate_p": 0.5752758947951522,
+        "time_p": 0.7691464387951784
+      },
+      {
+        "a": "CUDA single",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 3655,
+        "only_b": 3618,
+        "n_both": 6767,
+        "loss_change": -0.0035501823066589906,
+        "loss_change_ci": [
+          -0.01940170123291599,
+          0.012646008301959649
+        ],
+        "time_ratio": 0.9999086013024922,
+        "fate_p": 0.6729333958790108,
+        "time_p": 0.9016722045403559
+      },
+      {
+        "a": "CUDA double",
+        "b": "CUDA single",
+        "identical": false,
+        "only_a": 3633,
+        "only_b": 3621,
+        "n_both": 6801,
+        "loss_change": -0.0011500862564692352,
+        "loss_change_ci": [
+          -0.01697936210131332,
+          0.014823483518626878
+        ],
+        "time_ratio": 0.9999448912645807,
+        "fate_p": 0.8972378784398118,
+        "time_p": 0.3271499022058063
+      }
+    ]
+  },
+  "upstream-saw": {
+    "traces": [
+      {
+        "label": "Metal single",
+        "wall_s": 125.86016297340393,
+        "n_lost": 11903,
+        "nparticles": 100000,
+        "low": 0.11702902521514076,
+        "high": 0.12105310015998223
+      },
+      {
+        "label": "CUDA double",
+        "wall_s": 60.424421350006014,
+        "n_lost": 11866,
+        "nparticles": 100000,
+        "low": 0.1166617369809866,
+        "high": 0.1206804099804991
+      },
+      {
+        "label": "CUDA single",
+        "wall_s": 41.4020827190252,
+        "n_lost": 11858,
+        "nparticles": 100000,
+        "low": 0.11658232413255512,
+        "high": 0.12059982749634217
+      }
+    ],
+    "comparisons": [
+      {
+        "a": "CUDA double",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 4340,
+        "only_b": 4377,
+        "n_both": 7526,
+        "loss_change": 0.003118152705208158,
+        "loss_change_ci": [
+          -0.012043083707912815,
+          0.01868047889954997
+        ],
+        "time_ratio": 1.0000392948974581,
+        "fate_p": 0.6998071271379042,
+        "time_p": 0.05181940215339857
+      },
+      {
+        "a": "CUDA single",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 4308,
+        "only_b": 4353,
+        "n_both": 7550,
+        "loss_change": 0.0037949063923089898,
+        "loss_change_ci": [
+          -0.011327134404057481,
+          0.019365750528541226
+        ],
+        "time_ratio": 1.0001019687873003,
+        "fate_p": 0.6363652387055395,
+        "time_p": 0.2280806316479822
+      },
+      {
+        "a": "CUDA double",
+        "b": "CUDA single",
+        "identical": false,
+        "only_a": 4369,
+        "only_b": 4361,
+        "n_both": 7497,
+        "loss_change": -0.0006741951795044666,
+        "loss_change_ci": [
+          -0.015902089751061527,
+          0.014975183980831764
+        ],
+        "time_ratio": 0.9999314154353333,
+        "fate_p": 0.940279869760971,
+        "time_p": 0.8733287577903175
+      }
+    ]
+  },
+  "upstream-saw-nok": {
+    "traces": [
+      {
+        "label": "Metal single",
+        "wall_s": 87.87439799308777,
+        "n_lost": 16701,
+        "nparticles": 100000,
+        "low": 0.16470294015886075,
+        "high": 0.16933639033085018
+      },
+      {
+        "label": "CUDA double",
+        "wall_s": 40.74394463398494,
+        "n_lost": 16740,
+        "nparticles": 100000,
+        "low": 0.16509077314070503,
+        "high": 0.16972853465764692
+      },
+      {
+        "label": "CUDA single",
+        "wall_s": 27.78256271407008,
+        "n_lost": 16691,
+        "nparticles": 100000,
+        "low": 0.16460349653564368,
+        "high": 0.16923583977241707
+      }
+    ],
+    "comparisons": [
+      {
+        "a": "CUDA double",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 4937,
+        "only_b": 4898,
+        "n_both": 11803,
+        "loss_change": -0.0023297491039426525,
+        "loss_change_ci": [
+          -0.01377394183021991,
+          0.009204114780725501
+        ],
+        "time_ratio": 1.0001561756973505,
+        "fate_p": 0.7015925588611047,
+        "time_p": 0.2564947691233729
+      },
+      {
+        "a": "CUDA single",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 4949,
+        "only_b": 4959,
+        "n_both": 11742,
+        "loss_change": 0.0005991252770954406,
+        "loss_change_ci": [
+          -0.011046095056126104,
+          0.01235689623841541
+        ],
+        "time_ratio": 1.0000261407273185,
+        "fate_p": 0.927956543822822,
+        "time_p": 0.7650534833336877
+      },
+      {
+        "a": "CUDA double",
+        "b": "CUDA single",
+        "identical": false,
+        "only_a": 5018,
+        "only_b": 4969,
+        "n_both": 11722,
+        "loss_change": -0.002927120669056153,
+        "loss_change_ci": [
+          -0.01462640977443609,
+          0.008790288823775638
+        ],
+        "time_ratio": 1.0002008455480924,
+        "fate_p": 0.6310075332943278,
+        "time_p": 0.24115514496702006
+      }
+    ]
+  },
+  "upstream-boozer-finitebeta": {
+    "traces": [
+      {
+        "label": "Metal single",
+        "wall_s": 110.08851599693298,
+        "n_lost": 10919,
+        "nparticles": 100000,
+        "low": 0.10726335275051976,
+        "high": 0.11113934695370517
+      },
+      {
+        "label": "CUDA double",
+        "wall_s": 31.3624710959848,
+        "n_lost": 10918,
+        "nparticles": 100000,
+        "low": 0.1072534307081024,
+        "high": 0.11112926958007188
+      },
+      {
+        "label": "CUDA single",
+        "wall_s": 18.384235846926458,
+        "n_lost": 10858,
+        "nparticles": 100000,
+        "low": 0.10665811753377441,
+        "high": 0.11052461779247819
+      }
+    ],
+    "comparisons": [
+      {
+        "a": "CUDA double",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 3598,
+        "only_b": 3599,
+        "n_both": 7320,
+        "loss_change": 9.159186664224217e-05,
+        "loss_change_ci": [
+          -0.015030702960315279,
+          0.015340005612197175
+        ],
+        "time_ratio": 1.000117775411056,
+        "fate_p": 1.0,
+        "time_p": 0.345138200090331
+      },
+      {
+        "a": "CUDA single",
+        "b": "Metal single",
+        "identical": false,
+        "only_a": 3585,
+        "only_b": 3646,
+        "n_both": 7273,
+        "loss_change": 0.0056179775280898875,
+        "loss_change_ci": [
+          -0.009418282548476454,
+          0.021160092807424594
+        ],
+        "time_ratio": 0.9999882996361441,
+        "fate_p": 0.4804460370457464,
+        "time_p": 0.9818913798305661
+      },
+      {
+        "a": "CUDA double",
+        "b": "CUDA single",
+        "identical": false,
+        "only_a": 3692,
+        "only_b": 3632,
+        "n_both": 7226,
+        "loss_change": -0.00549551199853453,
+        "loss_change_ci": [
+          -0.02071563088512241,
+          0.010000926011667747
+        ],
+        "time_ratio": 1.000065374343142,
+        "fate_p": 0.4905676177735475,
+        "time_p": 0.6489883994892751
+      }
+    ]
+  }
+}
