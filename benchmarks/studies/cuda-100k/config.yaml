@@ -2,8 +2,10 @@
 # their 100,000 alphas. Each case traces one suite benchmark's whole sampled
 # population on Metal (its field, table, particle, seeded sampling and Metal
 # tolerance, read from benchmarks/suite/<benchmark>/config.yaml), so its
-# particles are the reference run's, and compares them particle by particle
-# with that run's double and single traces (benchmarks/references/). GPU only:
+# particles are the reference run's, and compares them with that run's traces
+# (benchmarks/references/): a collisionless case particle by particle with its
+# double and single traces, a collisional one in distribution with its double
+# trace, the only one it made (the kicks differ between backends). GPU only:
 # the CPU tracer would take hours per case at this size. Not part of
 # run_benchmark.py --all: run it as the README says. Each filed run records
 # this whole file, the benchmark config, and the git state.
@@ -36,3 +38,14 @@ cases:
     nparticles: 100000
     tmax_s: 1.0e-2
     cuda_summary: gpu_boozer_finitebeta_tracing_results.json
+  # collisional: the reference traced in double only, so the study compares in distribution
+  upstream-boozer-collisional:
+    benchmark: upstream-boozer-collisional
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_boozer_collisional_tracing_results.json
+  upstream-cartesian-collisional:
+    benchmark: upstream-cartesian-collisional
+    nparticles: 100000
+    tmax_s: 1.0e-2
+    cuda_summary: gpu_cartesian_collisional_tracing_results.json

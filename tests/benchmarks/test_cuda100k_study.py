@@ -18,7 +18,14 @@ from tooling.analysis import reference_runs as rr
 from tooling.cuda100k import report
 from tooling.cuda100k import run as runs
 from tooling.cuda100k import study as st
-from tests.benchmarks.support import CONFIG, N, TMAX, final_states, rng
+from tests.benchmarks.support import (
+    CONFIG,
+    N,
+    TMAX,
+    collisional_final_states,
+    final_states,
+    rng,
+)
 
 STUDY_CONFIG = bc.BENCH_DIR / "studies" / "cuda-100k" / "config.yaml"
 LOST_FRACTION = float(CONFIG["lost_fraction"])
@@ -237,6 +244,157 @@ class TestReport(SyntheticReference):
             report.main([str(self.config), str(self.out)])
         self.assertIn("toy", err.getvalue())
         self.assertNotIn("## toy", (self.out / "summary.md").read_text())
+
+
+COLLISIONAL = "upstream-boozer-collisional"  # a collisional suite benchmark, Boozer
+CARTESIAN = "upstream-cartesian-collisional"  # ... and its Cartesian counterpart
+
+
+def collisional_study() -> dict[str, Any]:
+    """The synthetic study with its one case on the collisional benchmark."""
+    cfg = synthetic_study()
+    cfg["cases"]["toy"]["benchmark"] = COLLISIONAL
+    return cfg
+
+
+class TestIsCollisional(unittest.TestCase):
+    def test_collisional_kinds_and_others(self) -> None:
+        for benchmark, expected in (
+            (COLLISIONAL, True),
+            (CARTESIAN, True),
+            (BENCHMARK, False),
+        ):
+            with self.subTest(benchmark=benchmark):
+                base = config.load(bc.config_path(benchmark))
+                self.assertEqual(st.is_collisional(base), expected)
+
+
+class CollisionalReference(unittest.TestCase):
+    """A collisional case and a reference run that traced it in double only."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+        self.config = self.out / "config.yaml"
+        self.config.write_text(json.dumps(collisional_study()))  # JSON is YAML
+        base = config.load(bc.config_path(COLLISIONAL))
+        self.v0 = base.particle.velocity
+        # the synthetic states' speeds are in units of the birth speed
+        self.cuda = collisional_final_states(N, TMAX, offset=1)
+        self.cuda[:, 4:6] *= self.v0
+        self.metal = collisional_final_states(N, TMAX, offset=2)
+        self.metal[:, 4:6] *= self.v0
+        self.metal[:, 2:4] = np.nan  # as the study files them
+        starts = np.column_stack(
+            (rng(1).uniform(0.0, 1.0, (N, 3)), rng(2).uniform(-1.0, 1.0, N))
+        )
+        header = [*rr.START_COLUMNS, *rr.END_COLUMNS, rr.SPEED_COLUMN]
+        np.savetxt(
+            self.out / "particles.csv",
+            np.hstack((starts, self.cuda[:, :5], self.cuda[:, 5:6])),
+            delimiter=",",
+            header=",".join(header),
+            comments="",
+        )
+        lost = bc.lost_mask(self.cuda[:, 0], TMAX)
+        summary = summary_for(base, loss_fraction_dbl=int(lost.sum()) / N)
+        summary["times"] = {"tracing_dbl": 20.0}
+        (self.out / SUMMARY_FILE).write_text(json.dumps(summary))
+        reference = rr.Reference(
+            name="synthetic-reference",
+            label="CUDA",
+            description="a synthetic reference run",
+            data_dir=self.out,
+            particle_data={COLLISIONAL: "particles.csv"},
+        )
+        patcher = mock.patch.object(rr, "load_references", return_value=[reference])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        record = {
+            "case": "toy",
+            "nparticles": N,
+            "tmax_s": TMAX,
+            "trace": {"wall_s": 5.0},
+        }
+        bc.write_results(runs.result_path(self.out, "toy"), record, self.metal)
+
+
+class TestCollisionalReport(CollisionalReference):
+    def test_report_compares_in_distribution(self) -> None:
+        report.main([str(self.config), str(self.out)])
+        summary = (self.out / "summary.md").read_text()
+        self.assertIn("| CUDA double → Metal single | v / v0 |", summary)
+        self.assertIn("Energy lost", summary)
+        numbers = bc.load_config(self.out / "summary.json")["toy"]
+        self.assertEqual(numbers["comparisons"], [])
+        self.assertEqual(len(numbers["distributions"]), 1)
+        self.assertEqual(
+            [t["label"] for t in numbers["traces"]], ["Metal single", "CUDA double"]
+        )
+
+    def test_energy_is_upstreams_definition(self) -> None:
+        report.main([str(self.config), str(self.out)])
+        traces = bc.load_config(self.out / "summary.json")["toy"]["traces"]
+        cuda = next(t for t in traces if t["label"] == "CUDA double")
+        lost = bc.lost_mask(self.cuda[:, 0], TMAX)
+        energy = (self.cuda[:, 5] / self.v0) ** 2
+        # sums of N float64 terms, in another order: roundoff only
+        np.testing.assert_allclose(
+            cuda["energy"]["lost"], energy[lost].sum() / N, rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            cuda["energy"]["confined_mean"], energy[~lost].mean(), rtol=1e-12
+        )
+
+
+class TestCartesianStarts(unittest.TestCase):
+    """Cartesian starts are mapped from Boozer births, so they match to rounding."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        out = Path(self.tmp.name)
+        cfg = synthetic_study()
+        cfg["cases"]["toy"]["benchmark"] = CARTESIAN
+        self.study = st.Study.from_config(cfg)
+        self.points = rng(1).uniform(5.0, 10.0, (N, 3))  # [m]
+        self.vpar = rng(2).uniform(-SPEED, SPEED, N)
+        header = [
+            *rr.CARTESIAN_START_COLUMNS,
+            *rr.CARTESIAN_END_COLUMNS,
+            rr.SPEED_COLUMN,
+        ]
+        rows = np.hstack(
+            (self.points, self.vpar[:, None], collisional_final_states(N, TMAX))
+        )
+        np.savetxt(
+            out / "cart.csv", rows, delimiter=",", header=",".join(header), comments=""
+        )
+        reference = rr.Reference(
+            name="synthetic-reference",
+            label="CUDA",
+            description="a synthetic reference run",
+            data_dir=out,
+            particle_data={CARTESIAN: "cart.csv"},
+        )
+        patcher = mock.patch.object(rr, "load_references", return_value=[reference])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        data = rr.load_traces(reference, CARTESIAN, N)
+        assert data is not None
+        self.points, self.vpar = data.starts[:, :3].copy(), data.starts[:, 3].copy()
+
+    def check(self, points: np.ndarray) -> None:
+        case = self.study.cases["toy"]
+        runs.check_starts(self.study, case, points, self.vpar, SPEED)
+
+    def test_positions_rounded_apart_pass(self) -> None:
+        self.check(self.points * (1 + 1e-14))
+
+    def test_positions_beyond_rounding_fail(self) -> None:
+        with self.assertRaisesRegex(ValueError, "positions"):
+            self.check(self.points * (1 + 1e-9))
 
 
 if __name__ == "__main__":

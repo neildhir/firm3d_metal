@@ -13,13 +13,21 @@ from typing import Any
 
 from tooling import common as bc
 from tooling import config
+from tooling import kinds
 
 STUDY_KEYS = {"description", "reference", "cases"}
 CASE_KEYS = {"benchmark", "nparticles", "tmax_s", "cuda_summary"}
+# the kinds of benchmark (tooling/kinds.py) compared in distribution, not
+# particle by particle: collisions draw random kicks, which differ between
+# backends
+COLLISIONAL_KINDS = {"collisions", "cartesian_collisions"}
 # the keys of a reference run's summary the study checks or reports
 SUMMARY_KEYS = {"nparticles", "tolerance", "resolution", "tmax", "times"}
-# the summary's tracing times [s], by trace (reference_runs.TRACES)
-SUMMARY_TIMES = {"double": "tracing_dbl", "single": "tracing_flt"}
+
+
+def is_collisional(base: config.BenchmarkConfig) -> bool:
+    """Whether a benchmark traces collisions (COLLISIONAL_KINDS)."""
+    return kinds.kind_of(base.raw) in COLLISIONAL_KINDS
 
 
 class StudyConfigError(ValueError):
