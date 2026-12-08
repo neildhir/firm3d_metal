@@ -35,13 +35,38 @@ def main(config_path: Path, out_path: Path) -> None:
         JSON results file to write.
     """
     cfg = config.load(config_path)  # a misspelt key fails here
+    results: dict = {
+        "backend": "metal",
+        "resolution": cfg.resolution(),
+        "tol": cfg.tracing.tol("metal"),
+    }
+    trace, sample = build(cfg, results)
+
+    pts, vp = sample(bc.WARMUP_PARTICLES)
+    trace(pts, vp, bc.WARMUP_TMAX_S)
+
+    final = bcc.run_workloads(
+        cfg, trace, sample, results["backend"], results, verbose=True
+    )
+    bc.write_results(out_path, results, final)
+
+
+def build(cfg: config.BenchmarkConfig, results: dict) -> tuple[bcc.Tracer, bcc.Sampler]:
+    """Build the field and its table, timing both into results.
+
+    Returns
+    -------
+    tuple
+        The trace, (points, vpar, tmax) -> (n, 6) final (t, s, theta,
+        zeta, vpar, v), and the sampler, n -> the config's first n
+        particles: (n, 3) Boozer positions and (n,) parallel speeds.
+    """
     species = cfg.particle
     res = cfg.resolution()
     tol = cfg.tracing.tol("metal")
     rng_seed = cfg.tracing.collision_seed()
     backgrounds = cfg.thermal_plasma().thermal_backgrounds()
 
-    results: dict = {"backend": "metal", "resolution": res, "tol": tol}
     t0 = time.time()
     bri, field = bc.build_field(cfg)
     results["field_build_s"] = time.time() - t0
@@ -72,13 +97,7 @@ def main(config_path: Path, out_path: Path) -> None:
     def sample(n: int) -> tuple[np.ndarray, np.ndarray]:
         return bc.sample_ensemble(field, n, cfg, species.velocity)
 
-    pts, vp = sample(bc.WARMUP_PARTICLES)
-    trace(pts, vp, bc.WARMUP_TMAX_S)
-
-    final = bcc.run_workloads(
-        cfg, trace, sample, results["backend"], results, verbose=True
-    )
-    bc.write_results(out_path, results, final)
+    return trace, sample
 
 
 if __name__ == "__main__":

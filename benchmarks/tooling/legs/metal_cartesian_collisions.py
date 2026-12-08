@@ -44,16 +44,37 @@ def main(config_path: Path, out_path: Path) -> None:
         JSON results file to write.
     """
     cfg = config.load(config_path)  # a misspelt key fails here
+    results: dict = {
+        "backend": "metal",
+        "resolution": cfg.resolution(),
+        "tol": cfg.tracing.tol("metal"),
+    }
+    trace, sample = build(cfg, results)
+
+    pts, vp = sample(bc.WARMUP_PARTICLES)
+    trace(pts, vp, bc.WARMUP_TMAX_S)
+
+    final = bcc.run_workloads(
+        cfg, trace, sample, results["backend"], results, verbose=True
+    )
+    bc.write_results(out_path, results, final)
+
+
+def build(cfg: config.BenchmarkConfig, results: dict) -> tuple[bcc.Tracer, bcc.Sampler]:
+    """Build the equilibrium, the coil field and its table, timing them into results.
+
+    Returns
+    -------
+    tuple
+        The trace, (points, vpar, tmax) -> (n, 6) final (t, s, -, -, vpar,
+        v), and the sampler, n -> the config's first n particles: (n, 3)
+        Cartesian positions [m] and (n,) parallel speeds.
+    """
     species = cfg.particle
     tol = cfg.tracing.tol("metal")
     rng_seed = cfg.tracing.collision_seed()
     backgrounds = cfg.thermal_plasma().thermal_backgrounds()
 
-    results: dict = {
-        "backend": "metal",
-        "resolution": cfg.resolution(),
-        "tol": tol,
-    }
     t0 = time.time()
     bri, bfield = bc.build_field(cfg)  # the equilibrium: births and flux label
     coils, classifier, _ = cart.build_field(cfg)
@@ -93,13 +114,7 @@ def main(config_path: Path, out_path: Path) -> None:
         final[:, 4:6] = out[:, 4:6]
         return final
 
-    pts, vp = sample(bc.WARMUP_PARTICLES)
-    trace(pts, vp, bc.WARMUP_TMAX_S)
-
-    final = bcc.run_workloads(
-        cfg, trace, sample, results["backend"], results, verbose=True
-    )
-    bc.write_results(out_path, results, final)
+    return trace, sample
 
 
 if __name__ == "__main__":

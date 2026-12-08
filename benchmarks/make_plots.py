@@ -492,7 +492,7 @@ def plot_collisions(
     reference = reference_data(cfg, benchmark)
     # the reference's final states once: a Cartesian file's s is mapped
     ref_states = (
-        None if reference is None else reference_final_states(reference[1], cfg)
+        None if reference is None else refs.reference_final_states(reference[1], cfg)
     )
     scaling_plot(series, cfg, outdir)
     gpu_machines_plot(series, cfg, outdir)
@@ -533,23 +533,6 @@ def plot_collisions(
         ),
         glance_title=cfg.title("Collisional alphas"),
     )
-
-
-def reference_final_states(
-    data: refs.ReferenceTraces, cfg: config.BenchmarkConfig
-) -> np.ndarray:
-    """A collisional reference's (n, 6) final states, as the legs file them.
-
-    A Cartesian file's end points get their s from the benchmark's flux
-    label, mapped from its equilibrium as the Cartesian leg maps it (some
-    seconds to build).
-    """
-    if data.coordinates != "cartesian":
-        return data.collisional_final_states()
-    from tooling import cartesian as cart  # simsopt and scipy, Cartesian only
-
-    bri, bfield = bc.build_field(cfg)
-    return data.collisional_final_states(cart.flux_label(bfield, bri.nfp))
 
 
 def comparison_table(rows: list[tuple[str, str, cs.FinalStateComparison]]) -> str:

@@ -27,13 +27,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from textwrap import wrap
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from tooling import common as bc
 from tooling.common import BENCH_DIR
 from tooling.analysis import physics_check as phys
+
+if TYPE_CHECKING:
+    from tooling.config import BenchmarkConfig
 
 REFERENCES_DIR = BENCH_DIR / "references"
 REFERENCE_KEYS = {"label", "description", "data_dir", "particle_data"}
@@ -211,6 +214,21 @@ def load_traces(ref: Reference, benchmark: str, n: int) -> ReferenceTraces | Non
         speeds=rows[:, columns[SPEED_COLUMN]] if speed else None,
         coordinates=coordinates,
     )
+
+
+def reference_final_states(data: ReferenceTraces, cfg: "BenchmarkConfig") -> np.ndarray:
+    """A collisional reference's (n, 6) final states, as the legs file them.
+
+    A Cartesian file's end points get their s from the benchmark's flux
+    label, mapped from its equilibrium as the Cartesian leg maps it (some
+    seconds to build).
+    """
+    if data.coordinates != "cartesian":
+        return data.collisional_final_states()
+    from tooling import cartesian as cart  # simsopt and scipy, Cartesian only
+
+    bri, bfield = bc.build_field(cfg)
+    return data.collisional_final_states(cart.flux_label(bfield, bri.nfp))
 
 
 def table(
