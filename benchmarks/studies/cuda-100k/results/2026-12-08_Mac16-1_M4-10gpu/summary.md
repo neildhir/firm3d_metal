@@ -1,6 +1,9 @@
 # Metal against upstream's CUDA runs, all 100,000 alphas
 
-Each case traces the reference run's particles on this Mac's GPU (float32) and compares them, particle by particle, with CUDA's double and single traces of the same particles. CUDA against itself, double against single, is the scale of disagreement roundoff alone produces.
+Each case traces the reference run's particles on this Mac's GPU (float32)
+and compares them, particle by particle, with CUDA's double and single
+traces of the same particles. CUDA against itself, double against single, is
+the scale of disagreement roundoff alone produces.
 
 ## upstream-boozer-vacuum
 

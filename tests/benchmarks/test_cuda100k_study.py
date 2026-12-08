@@ -222,6 +222,9 @@ class TestReport(SyntheticReference):
         self.assertEqual(traces["Metal single"]["n_lost"], n_lost - 1)
         self.assertEqual(traces["CUDA double"]["n_lost"], n_lost)
         self.assertEqual(traces["CUDA single"]["wall_s"], 10.0)
+        # prose wrapped for markdownlint (tables are exempt from line length)
+        prose = [line for line in summary.splitlines() if not line.startswith("|")]
+        self.assertLessEqual(max(map(len, prose)), rr.PROSE_WIDTH)
 
     def test_a_reference_disagreeing_with_its_summary_fails(self) -> None:
         self.write_reference(summary_for(self.base, loss_fraction_dbl=0.5))

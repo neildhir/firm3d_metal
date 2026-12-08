@@ -14,6 +14,7 @@ run yet is left out.
 
 import json
 import sys
+import textwrap
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -136,17 +137,22 @@ def trace(label: str, final_states: np.ndarray, wall_s: float, case: st.Case) ->
 
 def summary_markdown(study: st.Study, label: str, results: list[CaseResult]) -> str:
     """The study's tables, one section per case."""
-    parts = [
-        f"# {study.description}",
+    intro = (
         f"Each case traces the reference run's particles on this Mac's GPU "
         f"(float32) and compares them, particle by particle, with {label}'s "
         f"double and single traces of the same particles. {label} against "
         f"itself, double against single, is the scale of disagreement roundoff "
-        f"alone produces.",
-    ]
+        f"alone produces."
+    )
+    parts = [f"# {study.description}", prose(intro)]
     for r in results:
         parts += [f"## {r.case.name}", traces_table(r), comparisons_table(r)]
     return "\n\n".join(parts) + "\n"
+
+
+def prose(text: str) -> str:
+    """A paragraph wrapped as the pages' prose is (reference_runs.PROSE_WIDTH)."""
+    return "\n".join(textwrap.wrap(text, rr.PROSE_WIDTH, break_on_hyphens=False))
 
 
 def traces_table(r: CaseResult) -> str:
