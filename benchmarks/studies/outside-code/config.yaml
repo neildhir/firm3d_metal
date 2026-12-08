@@ -137,6 +137,9 @@ cases:
         ascot-pilot-300: {nparticles: 100, field: {nr: 300, nz: 300, nphi: 270}}
         # all the markers, on the fine pilot's grid
         ascot: {field: {nr: 200, nz: 200, nphi: 180}}
+        # all the markers on the 300 grid, which keeps marker 9 where the
+        # 200 grid loses it: are the 200 run's 8 late losses the grid's too?
+        ascot-300: {field: {nr: 300, nz: 300, nphi: 270}}
     comparisons:
       - {a: firm3d-cpu, b: firm3d-gpu}
       - {a: firm3d-cpu, b: symplectic}
@@ -150,3 +153,5 @@ cases:
       - {a: ascot-pilot, b: ascot-pilot-fine}
       - {a: firm3d-cpu, b: ascot-pilot-300}
       - {a: ascot-pilot-fine, b: ascot-pilot-300}
+      - {a: firm3d-cpu, b: ascot-300}
+      - {a: ascot, b: ascot-300}
