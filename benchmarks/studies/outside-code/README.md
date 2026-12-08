@@ -14,8 +14,8 @@ places, when it traces the same markers in the same field to the same
 loss surface (s = 1) for the same time? The plan is
 [docs/metal/outside-code-check.md](../../../docs/metal/outside-code-check.md).
 
-**Status (2026-12-07): SIMPLE agrees with FIRM3D on both cases; ASCOT5
-is unresolved.** Results below; the full tables are in
+**Status (2026-12-08): SIMPLE agrees with FIRM3D on both cases; ASCOT5
+approaches FIRM3D as its field grid is refined, without matching it.** Results below; the full tables are in
 [`results/2026-12-06_Mac16-1_M4-10gpu/summary.md`](results/2026-12-06_Mac16-1_M4-10gpu/summary.md).
 The folder is named for the day of the FIRM3D and SIMPLE runs; the ASCOT5
 runs made later on the same machine (from 2026-12-07) are filed in it too,
@@ -49,7 +49,7 @@ it checks the fields and that no code loses markers the others keep.
 SIMPLE, reading the `wout` itself, matches FIRM3D's |B| at the starts to
 2e-6 rms for s ≥ 0.05.
 
-**ASCOT5: unresolved.** It builds against Homebrew HDF5 2.3.0 and its
+**ASCOT5: approaches FIRM3D with grid resolution.** It builds against Homebrew HDF5 2.3.0 and its
 100-marker pilot on the coil-wout case runs with no aborts, but it loses
 marker 9 at 0.23 ms, which FIRM3D (both legs) and SIMPLE keep for the
 full 10 ms; FIRM3D's orbit of it reaches at most s = 0.905. The starts
@@ -68,8 +68,19 @@ to FIRM3D's 1 (McNemar p = 0.008). Both codes lose marker 3697 promptly
 (ASCOT5 at 0.009 ms, FIRM3D at 0.10 ms). The other 8 are lost by ASCOT5
 alone, all late (1.4–9.8 ms) and from mid-radius starts (s = 0.61–0.82).
 Marker 9 is among them, lost at 4.9 ms as in the 200³ pilot, and the 300³
-grid keeps it. So this run is not yet resolved in the grid. The next step
-is the same 5,000 markers on the 300³ grid.
+grid keeps it.
+
+The same 5,000 markers on the 300 × 300 × 270 grid (657 s, 7.0 GB) lose 3:
+marker 3697 and two of the 8. Against FIRM3D's 1 that is not a significant
+difference (McNemar p = 0.5). The two still lost, 2730 and 4651, are lost
+later than on the 200³ grid (3.8 ms instead of 1.4 ms, 7.4 ms instead of
+2.9 ms). Marker 9 went the same way, lost later on each finer grid and then
+kept. So every loss ASCOT5 has and FIRM3D lacks moves later or disappears
+as the grid is refined. A grid finer still would need more than the M4's
+16 GB, as memory grows with the cube of the resolution, so the study stops
+here. On the evidence, ASCOT5 approaches FIRM3D's losses as its field grid
+is refined, but at the resolution this machine can hold it does not match
+them.
 
 ## Which field: the benchmark's `boozmn` file, not the `wout` file
 

@@ -1287,6 +1287,17 @@
         "n_lost_near_axis": 0,
         "n_near_axis": 153,
         "min_start_s_lost": 0.6119808635302266
+      },
+      {
+        "label": "ascot-300",
+        "n": 5000,
+        "n_unresolved": 0,
+        "n_lost": 3,
+        "low": 0.0001237515204693129,
+        "high": 0.0017524436033960471,
+        "n_lost_near_axis": 0,
+        "n_near_axis": 153,
+        "min_start_s_lost": 0.6525156567896154
       }
     ],
     "comparisons": [
@@ -1625,6 +1636,66 @@
         "ks_p": NaN,
         "prompt": [],
         "prompt_agree": 0
+      },
+      {
+        "a": "firm3d-cpu",
+        "b": "ascot-300",
+        "n": 5000,
+        "n_excluded": 0,
+        "check": {
+          "identical": false,
+          "only_a": 0,
+          "only_b": 2,
+          "n_both": 1,
+          "loss_change": 2.0,
+          "loss_change_ci": [
+            0.0,
+            Infinity
+          ],
+          "time_ratio": 0.07990067030643042,
+          "fate_p": 0.5,
+          "time_p": 1.0
+        },
+        "ks_statistic": 0.6666666666666667,
+        "ks_p": 1.0,
+        "prompt": [
+          [
+            3697,
+            9.967796856740441e-05,
+            7.964336503318913e-06
+          ]
+        ],
+        "prompt_agree": 1
+      },
+      {
+        "a": "ascot",
+        "b": "ascot-300",
+        "n": 5000,
+        "n_excluded": 0,
+        "check": {
+          "identical": false,
+          "only_a": 6,
+          "only_b": 0,
+          "n_both": 3,
+          "loss_change": -0.6666666666666666,
+          "loss_change_ci": [
+            -1.0,
+            -0.3333333333333333
+          ],
+          "time_ratio": 2.5546327239967654,
+          "fate_p": 0.03125,
+          "time_p": 0.5
+        },
+        "ks_statistic": 0.3333333333333333,
+        "ks_p": 0.9636363636363635,
+        "prompt": [
+          [
+            3697,
+            8.579687498696985e-06,
+            7.964336503318913e-06
+          ]
+        ],
+        "prompt_agree": 1
       }
     ],
     "field_check": {
@@ -1893,6 +1964,44 @@
             "rms_rel": 1.3076123724652964e-05
           }
         }
+      },
+      "ascot-300": {
+        "0-0.01": {
+          "vs_radial_interpolant": {
+            "npoints": 153,
+            "max_abs_rel": 0.00014832044446766446,
+            "rms_rel": 4.1220410685223766e-05
+          },
+          "vs_traced_interpolant": {
+            "npoints": 153,
+            "max_abs_rel": 0.00045629623532672525,
+            "rms_rel": 0.00018769577670386017
+          }
+        },
+        "0.01-0.05": {
+          "vs_radial_interpolant": {
+            "npoints": 663,
+            "max_abs_rel": 3.7155840223457304e-05,
+            "rms_rel": 4.466408855851638e-06
+          },
+          "vs_traced_interpolant": {
+            "npoints": 663,
+            "max_abs_rel": 9.719057269541587e-05,
+            "rms_rel": 1.4431121225040881e-05
+          }
+        },
+        "0.05-1": {
+          "vs_radial_interpolant": {
+            "npoints": 4184,
+            "max_abs_rel": 0.00020003250954414575,
+            "rms_rel": 1.0640983087869968e-05
+          },
+          "vs_traced_interpolant": {
+            "npoints": 4184,
+            "max_abs_rel": 0.00020004940415141448,
+            "rms_rel": 1.0641514520187288e-05
+          }
+        }
       }
     },
     "flux_check": {
@@ -1919,6 +2028,12 @@
         "n_nan": 0,
         "max_abs_ds": 0.0013760106969311217,
         "rms_ds": 0.00020744684544796662
+      },
+      "ascot-300": {
+        "npoints": 5000,
+        "n_nan": 0,
+        "max_abs_ds": 0.0013349453810648176,
+        "rms_ds": 0.00020567186176986997
       }
     },
     "missing": []

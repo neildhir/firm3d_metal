@@ -249,6 +249,7 @@ studies/outside-code/coil-wout.yaml's first 5000 markers, 0.01 s; prompt losses:
 | ascot-pilot-fine | 100 | 0 | 1 (1.00%) | 0.03–5.45% | 0 of 2 | 0.636 | 21 s |
 | ascot-pilot-300 | 100 | 0 | 0 (0.00%) | 0.00–3.62% | 0 of 2 | nan | 31 s |
 | ascot | 5000 | 0 | 9 (0.18%) | 0.08–0.34% | 0 of 153 | 0.612 | 561 s |
+| ascot-300 | 5000 | 0 | 3 (0.06%) | 0.01–0.18% | 0 of 153 | 0.653 | 657 s |
 
 | b against a | Markers | Excluded | Lost a / b | Only a / only b | Change in lost (95%) | McNemar p | KS D (p) | Prompt lost in both |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -264,6 +265,8 @@ studies/outside-code/coil-wout.yaml's first 5000 markers, 0.01 s; prompt losses:
 | ascot-pilot-fine vs ascot-pilot | 100 | 0 | 1 / 1 | 0 / 0 | +0% (-369% to +369%) | 1 | 1.00 (1) | 0 of 1 |
 | ascot-pilot-300 vs firm3d-cpu | 100 | 0 | 0 / 0 | 0 / 0 | +0% (+nan% to +nan%) | 1 | nan (nan) | 0 of 0 |
 | ascot-pilot-300 vs ascot-pilot-fine | 100 | 0 | 1 / 0 | 1 / 0 | -100% (-100% to +0%) | 1 | nan (nan) | 0 of 0 |
+| ascot-300 vs firm3d-cpu | 5000 | 0 | 1 / 3 | 0 / 2 | +200% (+0% to +inf%) | 0.5 | 0.67 (1) | 1 of 1 |
+| ascot-300 vs ascot | 5000 | 0 | 9 / 3 | 6 / 0 | -67% (-100% to -33%) | 0.031 | 0.33 (0.96) | 1 of 1 |
 
 Prompt losses, firm3d-gpu vs firm3d-cpu (marker: start s; loss times [ms], survivors at tmax):
 
@@ -313,6 +316,18 @@ Prompt losses, ascot-pilot-fine vs ascot-pilot (marker: start s; loss times [ms]
 | --- | --- | --- | --- |
 | 9 | 0.6364 | 0.2324 | 4.906 |
 
+Prompt losses, ascot-300 vs firm3d-cpu (marker: start s; loss times [ms], survivors at tmax):
+
+| Marker | Start s | t a | t b |
+| --- | --- | --- | --- |
+| 3697 | 0.7669 | 0.09968 | 0.007964 |
+
+Prompt losses, ascot-300 vs ascot (marker: start s; loss times [ms], survivors at tmax):
+
+| Marker | Start s | t a | t b |
+| --- | --- | --- | --- |
+| 3697 | 0.7669 | 0.00858 | 0.007964 |
+
 |B| at the starts (SIMPLE's at |lambda| <= 0.99) against FIRM3D's radial interpolant / its traced 48^3 interpolant:
 
 | Run | Start s | Points | Largest relative difference | rms |
@@ -338,6 +353,9 @@ Prompt losses, ascot-pilot-fine vs ascot-pilot (marker: start s; loss times [ms]
 | ascot | 0-0.01 | 153 | 1.34e-04 / 4.73e-04 | 3.93e-05 / 1.85e-04 |
 | ascot | 0.01-0.05 | 663 | 3.94e-05 / 9.39e-05 | 5.35e-06 / 1.43e-05 |
 | ascot | 0.05-1 | 4184 | 4.00e-04 / 4.00e-04 | 1.31e-05 / 1.31e-05 |
+| ascot-300 | 0-0.01 | 153 | 1.48e-04 / 4.56e-04 | 4.12e-05 / 1.88e-04 |
+| ascot-300 | 0.01-0.05 | 663 | 3.72e-05 / 9.72e-05 | 4.47e-06 / 1.44e-05 |
+| ascot-300 | 0.05-1 | 4184 | 2.00e-04 / 2.00e-04 | 1.06e-05 / 1.06e-05 |
 
 rho^2 at the starts, ASCOT5 against FIRM3D's s:
 
@@ -347,3 +365,4 @@ rho^2 at the starts, ASCOT5 against FIRM3D's s:
 | ascot-pilot-fine | 100 | 0 | 3.31e-04 | 1.91e-04 |
 | ascot-pilot-300 | 100 | 0 | 3.06e-04 | 1.92e-04 |
 | ascot | 5000 | 0 | 1.38e-03 | 2.07e-04 |
+| ascot-300 | 5000 | 0 | 1.33e-03 | 2.06e-04 |
