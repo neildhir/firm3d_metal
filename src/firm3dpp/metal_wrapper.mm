@@ -1237,6 +1237,11 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                                            "the stage-0 derivatives");
         memset(fsal_b.contents, 0, 4*n*sizeof(float));
         memset(left_b.contents, 0, n*sizeof(uint8_t));
+        // each particle's consecutive non-finite step errors (adjust_time),
+        // from 0 in every launch
+        id<MTLBuffer> nonfinite_b = make_buffer(ctx.device, n*sizeof(uint8_t), nullptr,
+                                                "the non-finite error counts");
+        memset(nonfinite_b.contents, 0, n*sizeof(uint8_t));
         // collisional traces: the backgrounds, then each particle's Philox
         // draw count (from 0) and speed (from v_total); collisionless ones
         // bind one-element stand-ins the kernel never reads
@@ -1270,7 +1275,7 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         NSArray<id<MTLBuffer>>* trace_buffers =
             @[state_b, quad_b, derivs_b, mu_b, tmax_b, t_b, dt_b, dtmax_b, left_b,
               waves_b, waves_b, coll_b, draws_b, v_tot_b, t_lo_b, rate_b, state_lo_b,
-              slots_b, fsal_b];
+              slots_b, fsal_b, nonfinite_b];
         id<MTLComputePipelineState> trace = collisional ? ctx.trace_coll : ctx.trace;
         const float* t_host = (const float*)t_b.contents;
         const float* dt_host = (const float*)dt_b.contents;
@@ -1286,7 +1291,11 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         // The particles still tracing, regrouped into the first slot_blocks
         // blocks of slots, the rest of which trace none, so that finished
         // particles stop holding SIMD lanes (trace_boozer); returns how many
-        // there are, and throws on the kernel's NaN step mark. While fewer
+        // there are. A particle the kernel gave up on (its NaN step mark,
+        // after the kernel's MAX_NONFINITE_ATTEMPTS consecutive non-finite
+        // step errors)
+        // counts as finished: its t and state stay at its last accepted step,
+        // and the NaN step it is returned with tells the caller. While fewer
         // blocks than the GPU holds at once would do, they are spread over
         // that many, up to the trace's: the GPU then runs every block at
         // once, and a block of fewer particles steps sooner (its gathers are
@@ -1300,15 +1309,7 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         auto regroup = [&]() {
             active_ids.clear();
             for (int i = 0; i < nparticles; ++i) {
-                if (std::isnan(dt_host[i])) {  // the kernel's mark (trace_step)
-                    throw std::runtime_error(
-                        "Metal tracing: particle " + std::to_string(i) +
-                        " hit a non-finite step error at t = " +
-                        std::to_string(t_host[i]) +
-                        " s (a NaN or infinite field or RHS, e.g. a start on the "
-                        "magnetic axis)");
-                }
-                if (!left_host[i] && t_host[i] < tmax_f[i]) {
+                if (!std::isnan(dt_host[i]) && !left_host[i] && t_host[i] < tmax_f[i]) {
                     active_ids.push_back((uint32_t)i);
                 }
             }

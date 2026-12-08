@@ -431,6 +431,36 @@ class TestMetalCollisionsBoozer(unittest.TestCase):
         ks = ks_2samp(v_cpu, v_gpu).statistic  # pyright: ignore[reportAttributeAccessIssue]
         self.assertLess(ks, 0.15, f"KS {ks:.3f}, seed {seed}")
 
+    def test_start_on_axis_is_given_up(self):
+        """
+        A start on the magnetic axis makes the RHS NaN at the particle's own
+        state (1/s at s = 0): after the kernel's 20 consecutive non-finite
+        attempts it is given up, with an all-NaN row and a warning, while
+        the others trace to tmax.
+        """
+        n, tmax = 16, 1e-6
+        stz = self.launch(n, 0)
+        stz[3] = 0.0
+        with self.assertWarnsRegex(
+            RuntimeWarning, r"1 of 16 particles were given up .* particles 3 \(t = 0 s\)"
+        ):
+            out = trace_particles_boozer_with_collisions_gpu(
+                self.cfield,
+                stz,
+                0.5 * V_ALPHA * np.ones(n),
+                backgrounds=reactor_backgrounds(),
+                tmax=tmax,
+                mass=MASS,
+                charge=CHARGE,
+                Ekin=ENERGY,
+                tol=1e-8,
+                rng_seed=0,
+            )
+        self.assertTrue(np.all(np.isnan(out[3])))
+        rest = np.delete(out, 3, axis=0)
+        self.assertTrue(np.all(np.isfinite(rest)))
+        np.testing.assert_array_equal(rest[:, 0], np.float32(tmax))
+
     def test_double_precision_field_is_refused(self):
         double = CatapultBoozerField(self.field, RES, RES, RES, precision="double")
         with self.assertRaisesRegex(ValueError, "precision='single'"):

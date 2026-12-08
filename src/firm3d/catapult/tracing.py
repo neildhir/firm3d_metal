@@ -8,6 +8,8 @@ __all__ = [
     "save_trajectories_cartesian_gpu",
 ]
 
+import warnings
+
 import numpy as np
 
 import firm3dpp
@@ -115,7 +117,9 @@ def _launch_boozer(
     else:
         kwargs["vacuum"] = cfield.vacuum
         trace = firm3dpp.boozer_gpu_tracing
-    return np.asarray(trace(**kwargs), dtype=dtype).reshape(nparticles, 7)
+    return _mark_given_up(
+        np.asarray(trace(**kwargs), dtype=dtype).reshape(nparticles, 7)
+    )
 
 
 def _launch_cartesian(
@@ -169,7 +173,55 @@ def _launch_cartesian(
         mu_in=mu,
         nparticles=nparticles,
     )
-    return np.asarray(out, dtype=dtype).reshape(nparticles, 7)
+    return _mark_given_up(np.asarray(out, dtype=dtype).reshape(nparticles, 7))
+
+
+# Consecutive non-finite step errors after which the Metal kernel gives a
+# particle up; must match MAX_NONFINITE_ATTEMPTS in metal_kernel.metal.
+_MAX_NONFINITE_ATTEMPTS = 20
+
+
+def _mark_given_up(result):
+    """
+    Mark the particles the kernel gave up on in a launch's raw result (rows
+    (t, x1, x2, x3, vpar, dt, ...)): those whose step error stayed non-finite
+    for _MAX_NONFINITE_ATTEMPTS consecutive attempts, which the kernel returns
+    with a NaN step and the state of their last accepted step. Their state
+    columns become NaN; t stays, as the time they were given up at, for
+    _report_given_up. Returns the result.
+    """
+    given_up = np.isnan(result[:, 5])
+    result[given_up, 1:5] = np.nan
+    return result
+
+
+def _report_given_up(final_rows, stacklevel):
+    """
+    Warn about the particles a trace gave up on, whose final rows
+    (t, x1, x2, x3, vpar, ...) carry a NaN state (_mark_given_up), and make
+    the whole of each such row NaN, so that it reads as neither lost nor
+    confined. final_rows is modified in place; returns the mask of given-up
+    particles.
+    """
+    given_up = np.isnan(final_rows[:, 1]) & np.isfinite(final_rows[:, 0])
+    if given_up.any():
+        ids = np.flatnonzero(given_up)
+        shown = ", ".join(f"{i} (t = {final_rows[i, 0]:.6g} s)" for i in ids[:10]) + (
+            ", ..." if ids.size > 10 else ""
+        )
+        warnings.warn(
+            f"{ids.size} of {len(final_rows)} particles were given up after "
+            f"{_MAX_NONFINITE_ATTEMPTS} consecutive non-finite step errors, a "
+            "NaN or infinite field or right-hand side at their own state (for "
+            "example a start on the magnetic axis): particles "
+            f"{shown}. Their final rows are NaN and they have no hit, so they "
+            "count as neither lost nor confined; leave them out of loss "
+            "fractions.",
+            RuntimeWarning,
+            stacklevel=stacklevel + 1,
+        )
+        final_rows[given_up, :] = np.nan
+    return given_up
 
 
 def _per_particle(value, nparticles, dtype, default):
@@ -235,7 +287,9 @@ def _save_trajectories(
     step past the multiple of dt_save it stands for, and a save interval
     that falls entirely inside one step produces no row. Lost particles are
     dropped from later chunks, with their original index remembered so the
-    returned list lines up with the input.
+    returned list lines up with the input, and so are particles the kernel
+    gave up on (_mark_given_up), whose last row has a NaN state and the time
+    they were given up at.
     """
     nparticles = inits.shape[0]
     dtype = inits.dtype
@@ -264,8 +318,9 @@ def _save_trajectories(
             if local_tmax[i] > 0.0:
                 trajectories[idx].append(step_data[i, :])
 
-        # a particle whose chunk ended early was lost
-        keep = current_time >= 0.999 * chunk_end
+        # a particle whose chunk ended early was lost; one given up on has no
+        # state to go on from, whenever in the chunk that happened
+        keep = (current_time >= 0.999 * chunk_end) & np.isfinite(step_data[:, 1])
         inits = np.ascontiguousarray(step_data[keep, 1:4], dtype=dtype)
         parallel_speeds = np.ascontiguousarray(step_data[keep, 4], dtype=dtype)
         dt = np.ascontiguousarray(step_data[keep, 5], dtype=dtype)
@@ -313,7 +368,9 @@ def save_trajectories_boozer_gpu(
         and no row is written for a save time that a single step jumped
         over; choose dt_save above the step size (at most the quarter
         transit time (G/|B|) pi/2 / v) for a regular cadence. A lost particle
-        has fewer rows. zeta is wrapped to [0, 2 pi).
+        has fewer rows. zeta is wrapped to [0, 2 pi). A particle the Metal
+        kernel gave up on (see trace_particles_boozer_gpu) ends with a row
+        whose t is when it was given up and whose other entries are NaN.
     """
     if not isinstance(field, CatapultBoozerField):
         raise TypeError(
@@ -377,7 +434,9 @@ def save_trajectories_cartesian_gpu(
         is that of the first step boundary at or after the multiple of
         dt_save (up to one step late, at most the quarter transit time
         r pi/2 / v), and a save time that a single step jumped over gets no
-        row. A lost particle has fewer rows.
+        row. A lost particle has fewer rows. A particle the Metal kernel gave
+        up on (see trace_particles_cartesian_gpu) ends with a row whose t is
+        when it was given up and whose other entries are NaN.
     """
     if not isinstance(field, CatapultCartesianField):
         raise TypeError(
@@ -438,20 +497,26 @@ def _cpu_format(inits, parallel_speeds, bodies, tmax):
     rows of bodies[i]. res_hits[i] is a single row (t, -1, x1, x2, x3, vpar)
     at the final state of a lost particle, as the CPU tracer records a hit on
     its first stopping criterion, and an empty array otherwise. Everything is
-    returned in float64.
+    returned in float64. A particle the kernel gave up on (_mark_given_up)
+    gets a NaN last row and no hit, with a warning (_report_given_up).
     """
     nparticles = inits.shape[0]
     first = np.column_stack(
         (np.zeros(nparticles), np.asarray(inits, dtype=np.float64), parallel_speeds)
     )
+    bodies = [np.array(body, dtype=np.float64)[:, :5] for body in bodies]
+    final_rows = np.array([body[-1] for body in bodies]).reshape(nparticles, 5)
+    # stacklevel 3: this function, the entry point, its caller
+    given_up = _report_given_up(final_rows, stacklevel=3)
     res_tys = []
     res_hits = []
     for i in range(nparticles):
-        body = np.asarray(bodies[i], dtype=np.float64)[:, :5]
+        body = bodies[i]
+        body[-1] = final_rows[i]
         res_tys.append(np.vstack((first[i], body)))
         # the kernel stops at t >= tmax in the field's precision, so allow
         # for tmax's own rounding to float32 before calling a particle lost
-        if body[-1, 0] < tmax[i] * (1 - 1e-6):
+        if not given_up[i] and body[-1, 0] < tmax[i] * (1 - 1e-6):
             res_hits.append(np.array([[body[-1, 0], -1.0, *body[-1, 1:5]]]))
         else:
             res_hits.append(np.asarray([]))
@@ -508,6 +573,14 @@ def trace_particles_boozer_gpu(
           MaxToroidalFluxStoppingCriterion(1.0), so the row's index is -1 as
           for a hit on the CPU's first stopping criterion; there is no
           stopping_criteria argument.
+
+    A particle whose step error stays non-finite (a NaN or infinite field or
+    right-hand side at its own state, such as a start on the magnetic axis)
+    is given up by the Metal kernel after 20 consecutive attempts, each
+    rejected with its step cut 5x, while the other particles trace on. Its last
+    res_tys row is NaN and its res_hits entry empty: it counts as neither
+    lost nor confined, and loss fractions should leave it out.
+    A RuntimeWarning lists such particles.
     """
     if not isinstance(field, CatapultBoozerField):
         raise TypeError(
@@ -587,7 +660,8 @@ def trace_particles_boozer_perturbed_gpu(
 
     Returns:
         (res_tys, res_hits) as for trace_particles_boozer_gpu, each res_tys
-        entry holding the initial and final state.
+        entry holding the initial and final state; a particle the Metal kernel
+        gave up on has a NaN final state and no hit, as there.
     """
     if not forget_exact_path:
         raise NotImplementedError(
@@ -677,6 +751,14 @@ def trace_particles_cartesian_gpu(
         - res_hits: a list with one array per particle: a single row
           (t, -1, x, y, z, vpar) at the final state of a particle that
           crossed the surface, or an empty array
+
+    A particle whose step error stays non-finite (a NaN or infinite field or
+    right-hand side at its own state, such as a start on the magnetic axis)
+    is given up by the Metal kernel after 20 consecutive attempts, each
+    rejected with its step cut 5x, while the other particles trace on. Its last
+    res_tys row is NaN and its res_hits entry empty: it counts as neither
+    lost nor confined, and loss fractions should leave it out.
+    A RuntimeWarning lists such particles.
     """
     if not isinstance(field, CatapultCartesianField):
         raise TypeError(
@@ -790,7 +872,7 @@ def _launch_boozer_collision(
         vacuum=cfield.vacuum,
         rng_seed=int(rng_seed),
     )
-    return np.asarray(out, dtype=np.float64).reshape(nparticles, 8)
+    return _mark_given_up(np.asarray(out, dtype=np.float64).reshape(nparticles, 8))
 
 
 def _launch_cartesian_collision(
@@ -841,7 +923,7 @@ def _launch_cartesian_collision(
         backgrounds=backgrounds,
         rng_seed=int(rng_seed),
     )
-    return np.asarray(out, dtype=np.float64).reshape(nparticles, 8)
+    return _mark_given_up(np.asarray(out, dtype=np.float64).reshape(nparticles, 8))
 
 
 def _check_collision_precision(field):
@@ -925,7 +1007,11 @@ def trace_particles_boozer_with_collisions_gpu(
 
     Returns:
         ``(nparticles, 7)`` array of final states,
-        ``[t, s, theta, zeta, v_par, v, dt]``.
+        ``[t, s, theta, zeta, v_par, v, dt]``. A particle the
+        Metal kernel gave up on, after 20 consecutive non-finite step
+        errors (a NaN or infinite field or right-hand side at its own
+        state), has an all-NaN row, with a ``RuntimeWarning``: it is
+        neither lost nor confined, and loss fractions should leave it out.
 
     Raises:
         ValueError: If ``field`` is not in the backend's precision; if
@@ -958,7 +1044,9 @@ def trace_particles_boozer_with_collisions_gpu(
         cpp_backgrounds,
         rng_seed,
     )
-    return _collision_columns(_to_boozer(out))
+    result = _collision_columns(_to_boozer(out))
+    _report_given_up(result, stacklevel=2)
+    return result
 
 
 def trace_particles_cartesian_with_collisions_gpu(
@@ -1009,7 +1097,11 @@ def trace_particles_cartesian_with_collisions_gpu(
 
     Returns:
         ``(nparticles, 7)`` array of final states,
-        ``[t, x, y, z, v_par, v, dt]``.
+        ``[t, x, y, z, v_par, v, dt]``. A particle the
+        Metal kernel gave up on, after 20 consecutive non-finite step
+        errors (a NaN or infinite field or right-hand side at its own
+        state), has an all-NaN row, with a ``RuntimeWarning``: it is
+        neither lost nor confined, and loss fractions should leave it out.
 
     Raises:
         ValueError: If the field carries no flux label or is not in the
@@ -1048,4 +1140,6 @@ def trace_particles_cartesian_with_collisions_gpu(
         cpp_backgrounds,
         rng_seed,
     )
-    return _collision_columns(out)
+    result = _collision_columns(out)
+    _report_given_up(result, stacklevel=2)
+    return result
