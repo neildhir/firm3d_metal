@@ -17,6 +17,10 @@ loss surface (s = 1) for the same time? The plan is
 **Status (2026-12-07): SIMPLE agrees with FIRM3D on both cases; ASCOT5
 is unresolved.** Results below; the full tables are in
 [`results/2026-12-06_Mac16-1_M4-10gpu/summary.md`](results/2026-12-06_Mac16-1_M4-10gpu/summary.md).
+The folder is named for the day of the FIRM3D and SIMPLE runs; the ASCOT5
+runs made later on the same machine (from 2026-12-07) are filed in it too,
+beside the markers and traces they are compared with, and each record
+carries its own date.
 
 ## Results (M4 MacBook Pro, 2026-12-06)
 

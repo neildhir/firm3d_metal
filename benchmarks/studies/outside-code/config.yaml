@@ -133,7 +133,10 @@ cases:
         # the pilot on a grid twice as fine each way (cells of about 4.5 cm,
         # not 9): does ASCOT5's loss of marker 9 at 0.23 ms come from its grid?
         ascot-pilot-fine: {nparticles: 100, field: {nr: 200, nz: 200, nphi: 180}}
-        ascot: {}
+        # three times as fine (3 cm cells): does marker 9's loss move later again?
+        ascot-pilot-300: {nparticles: 100, field: {nr: 300, nz: 300, nphi: 270}}
+        # all the markers, on the fine pilot's grid
+        ascot: {field: {nr: 200, nz: 200, nphi: 180}}
     comparisons:
       - {a: firm3d-cpu, b: firm3d-gpu}
       - {a: firm3d-cpu, b: symplectic}
@@ -145,3 +148,5 @@ cases:
       - {a: firm3d-cpu, b: ascot-pilot}
       - {a: firm3d-cpu, b: ascot-pilot-fine}
       - {a: ascot-pilot, b: ascot-pilot-fine}
+      - {a: firm3d-cpu, b: ascot-pilot-300}
+      - {a: ascot-pilot-fine, b: ascot-pilot-300}
