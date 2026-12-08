@@ -21,15 +21,17 @@ The CPU baseline is upstream firm3d's tracer as it stands: profiling
 found about 40–50% of a CPU rank's time in allocating temporary arrays
 inside its field evaluation
 ([profiling report](../../../docs/metal/profiling-2026-12.md)). Against a
-CPU path without that overhead the speedup would be smaller, by an
-estimate not yet measured: roughly 50–60% of the figures below.
+CPU path without that overhead (results bitwise identical) this
+benchmark's 10,000 markers trace 2.27× faster on 10 ranks (one timing,
+2026-12-08), so the speedup would be about 44% of the figures below;
+see the [CPU baseline note](../../README.md#at-a-glance).
 
 ## Results
 
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 5,000 × 10 ms: CPU / GPU | Speedup | 10,000 × 10 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 2 | 10 | 109.9 s / 3.3 s | 32.9× | 219.0 s / 5.9 s | 37.2× | 1036 / 1017 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 108.0 s / 3.0 s | 36.4× | 214.9 s / 5.2 s | 41.6× | 1036 / 1017 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing
