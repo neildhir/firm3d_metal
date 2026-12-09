@@ -37,7 +37,7 @@ benchmark.
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 5,000 × 10 ms: CPU / GPU | Speedup | 10,000 × 10 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 315.8 s / 7.2 s | 43.6× | 633.3 s / 12.2 s | 51.9× | 0 / 0 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 319.0 s / 7.3 s | 43.9× | 650.9 s / 12.3 s | 53.0× | 0 / 0 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing
@@ -71,7 +71,7 @@ Anderson–Darling, over the alphas confined in both traces.
 <!-- make_plots:distributions -->
 | Machine | Traces | Paired | v / v0 | pitch | s |
 | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | CPU vs GPU | 10,000 | shift -5.4e-05 (-3.1e-04 to +2.0e-04); spread ×1.012; KS D 0.012, p 0.43; AD p ≥ 0.25 | shift +3.5e-03 (+6.1e-04 to +6.4e-03); spread ×0.998; KS D 0.011, p 0.55; AD p ≥ 0.25 | shift -1.7e-04 (-1.1e-03 to +7.4e-04); spread ×0.998; KS D 0.005, p 1; AD p ≥ 0.25 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | CPU vs GPU | 10,000 | shift -5.4e-05 (-3.1e-04 to +2.0e-04); spread ×1.012; KS D 0.012, p 0.43; AD p ≥ 0.25 | shift +3.5e-03 (+6.1e-04 to +6.4e-03); spread ×0.998; KS D 0.011, p 0.56; AD p ≥ 0.25 | shift -1.7e-04 (-1.1e-03 to +7.4e-04); spread ×0.998; KS D 0.005, p 1; AD p ≥ 0.25 |
 <!-- /make_plots:distributions -->
 
 In the runs archived on 2026-12-03 (M4, 2026-12-02), the CPU and Metal collision operators agree in

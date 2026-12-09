@@ -24,7 +24,7 @@ traces the Metal leg at 1e-7 instead, the finest tolerance float32 honours.
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 5,000 × 1 ms: CPU / GPU | Speedup | 10,000 × 1 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 45.2 s / 6.2 s | 7.3× | 90.4 s / 10.4 s | 8.7× | 80 / 82 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 45.5 s / 6.2 s | 7.3× | 92.4 s / 10.4 s | 8.9× | 80 / 82 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing
@@ -54,7 +54,7 @@ saving included.*
 <!-- make_plots:physics -->
 | Machine | CPU vs GPU | Reference GPU vs GPU | Reference CPU vs CPU |
 | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 14 fates differ (6 / 8), p 0.79; losses +2% (95% CI -6% to +12%); loss time ×1.001, p 1.2e-06 | reference | reference |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 14 fates differ (6 / 8), p 0.79; losses +2% (95% CI -6% to +12%); loss time ×1.001, p 1.3e-06 | reference | reference |
 <!-- /make_plots:physics -->
 
 The comparisons are those described on the

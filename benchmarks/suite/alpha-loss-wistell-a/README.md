@@ -45,7 +45,7 @@ Two workloads, defined once in `config.yaml`:
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 10,000 × 1 ms: CPU / GPU | Speedup | 5,000 × 10 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 29.0 s / 2.1 s | 13.8× | 145.5 s / 11.1 s | 13.1× | 43 / 43 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 31.2 s / 2.2 s | 14.3× | 149.0 s / 11.3 s | 13.2× | 43 / 43 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing
@@ -137,7 +137,7 @@ between backends, not on the absolute loss fraction.
 <!-- make_plots:survivors -->
 | Machine | Traces | Paired | s | pitch | energy error |
 | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | CPU vs GPU | 4,954 | shift +3.4e-04 (-9.3e-04 to +1.6e-03); spread ×1.000; KS D 0.008, p 0.99; AD p ≥ 0.25 | shift +7.8e-04 (-3.1e-03 to +4.6e-03); spread ×0.999; KS D 0.009, p 0.99; AD p ≥ 0.25 | median abs 2.5e-03 (CPU) / 2.3e-03 (GPU); shift +8.3e-05 (-1.9e-04 to +3.6e-04) |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | CPU vs GPU | 4,954 | shift +3.4e-04 (-9.3e-04 to +1.6e-03); spread ×0.999; KS D 0.008, p 0.99; AD p ≥ 0.25 | shift +7.9e-04 (-3.1e-03 to +4.6e-03); spread ×0.999; KS D 0.009, p 0.99; AD p ≥ 0.25 | median abs 2.5e-03 (CPU) / 2.3e-03 (GPU); shift +8.3e-05 (-1.9e-04 to +3.6e-04) |
 <!-- /make_plots:survivors -->
 
 ![Radial label, pitch, and energy error at tmax](plots/survivors.png)

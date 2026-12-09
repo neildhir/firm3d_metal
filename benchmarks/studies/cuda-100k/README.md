@@ -45,7 +45,13 @@ file). Without them a run stops before tracing, and the report stops too.
 disagrees with it particle by particle no more than CUDA disagrees with
 itself.** Collisional: see below. The full
 tables are in
-[results/2026-12-08_Mac16-1_M4-10gpu/summary.md](results/2026-12-08_Mac16-1_M4-10gpu/summary.md).
+[results/2026-12-08-suite4_Mac16-1_M4-10gpu/summary.md](results/2026-12-08-suite4_Mac16-1_M4-10gpu/summary.md),
+from suite version 4. The earlier
+[results/2026-12-08_Mac16-1_M4-10gpu](results/2026-12-08_Mac16-1_M4-10gpu/summary.md)
+is the same study at version 3, where Metal's survivors stopped at tmax
+rounded to float32, just short of it: the collisionless results are the
+same, and the collisional distributions differ in the fourth significant
+figure.
 
 | Case | Lost: Metal / CUDA double / CUDA single | Fates differ: Metal vs CUDA double | CUDA double vs single |
 | --- | --- | --- | --- |
@@ -64,8 +70,8 @@ tables are in
   share. The disagreements split evenly between the two directions (McNemar
   p 0.58–1.0), and the median loss time of particles lost in both traces
   agrees to within 2 parts in 10,000.
-- **Speed.** Metal traced 100,000 particles in 46 s (vacuum), 126 s (SAW),
-  88 s (SAW without K) and 110 s (finite beta). The A100 is faster:
+- **Speed.** Metal traced 100,000 particles in 46 s (vacuum), 125 s (SAW),
+  89 s (SAW without K) and 110 s (finite beta). The A100 is faster:
   - in single precision, by 3.0–6.0×;
   - in double precision, by 2.1–3.5×.
 
@@ -87,7 +93,7 @@ columns follow upstream's example: the energy lost particles carry out,
 | Case | Lost: Metal / CUDA | Energy lost: Metal / CUDA | v / v0 at 10 ms, Metal − CUDA (95% CI) | Time: Metal / A100 |
 | --- | --- | --- | --- | --- |
 | Boozer | 33 / 33 | 2.96e-4 / 2.99e-4 | +9.0e-5 (+7.9e-6 to +1.7e-4) | 60 s / 21 s |
-| Cartesian | 73 / 73 | 6.75e-4 / 6.81e-4 | +2.1e-4 (+1.3e-4 to +2.9e-4) | 161 s / 43 s |
+| Cartesian | 73 / 73 | 6.75e-4 / 6.81e-4 | +2.1e-4 (+1.3e-4 to +2.9e-4) | 163 s / 43 s |
 
 - **Losses.** The counts are equal, but the particles are not all the
   same. In Boozer 17 are lost in both traces, 16 by CUDA only and 16 by
@@ -108,7 +114,7 @@ columns follow upstream's example: the energy lost particles carry out,
     the collisions. This study did not test that. The suite's
     tight-tolerance variants are where the backends are compared at
     matched physics.
-- **Speed of tracing.** The A100 traced them 2.9× (Boozer) and 3.7×
+- **Speed of tracing.** The A100 traced them 2.9× (Boozer) and 3.8×
   (Cartesian) faster, in double precision against Metal's single.
 
 The Boozer case peaked at 0.52 GB and the Cartesian case at 1.27 GB. The
