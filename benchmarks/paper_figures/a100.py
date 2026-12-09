@@ -18,8 +18,8 @@ ROW_IN = 0.36  # height of one case's row [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
 BAR_HEIGHT = 0.8  # of a case's row, shared by its bars
 TRACES = {  # study trace label -> legend text, colour, hatch
-    "CUDA double": ("A100, float64", style.CUDA, ""),
-    "CUDA single": ("A100, float32", style.CUDA, "////"),
+    "CUDA double": ("A100, FP64", style.CUDA, ""),
+    "CUDA single": ("A100, FP32", style.CUDA, "////"),
 }
 
 
@@ -35,7 +35,7 @@ def a100(settings: Settings, out: Path) -> list[dict[str, str | None]]:
             warn(f"{path}: not found; left out of the A100 comparison")
             continue
         mac = data.study_mac(data.study_folder(folder), settings)
-        metal = f"Metal ({mac.label}), float32"
+        metal = f"Metal ({mac.label}), FP32"
         metal_labels.append(metal)
         drawn.append({"run": folder, "commit": study_commit(path.parent)})
         for bench, case in json.loads(path.read_text()).items():

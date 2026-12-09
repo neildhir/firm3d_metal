@@ -2,7 +2,7 @@
 
 - loss-convergence: markers lost against field-table resolution, and the
   change in markers lost between runs that differ in one error source,
-  against the floor of starts nudged by float32 roundoff;
+  against the floor of starts nudged by FP32 roundoff;
 - outside-code: loss fraction against time for FIRM3D's two tracers, SIMPLE
   and ASCOT5 on the same markers;
 - saw-nok fresh sample: CPU and Metal loss curves on 20,000 fresh alphas, and
@@ -105,11 +105,11 @@ def draw_losses_vs_resolution(
     style.legend_below(
         fig,
         extra=[
-            entry(style.CPU, "o", "CPU float64, its interpolant"),
-            entry(style.METAL, "o", "Metal float32, table of the exact field"),
+            entry(style.CPU, "o", "CPU FP64, its interpolant"),
+            entry(style.METAL, "o", "Metal FP32, table of the exact field"),
             entry(style.NEUTRAL, "^", "tighter tolerance", filled=False),
             entry(style.METAL, "D", "Metal, table of the CPU's interpolant", False),
-            entry(style.METAL, "v", "Metal, starts nudged by float32 roundoff", False),
+            entry(style.METAL, "v", "Metal, starts nudged by FP32 roundoff", False),
         ],
         ncols=2,
     )
@@ -186,7 +186,10 @@ def draw_convergence_comparisons(
         ax.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
         ax.set_yticks(
             range(len(pairs)),
-            [textwrap.fill(spec.isolates, LABEL_WIDTH) for spec, _ in pairs],
+            [
+                textwrap.fill(style.precision_names(spec.isolates), LABEL_WIDTH)
+                for spec, _ in pairs
+            ],
             fontsize=settings.layout.font_size_pt - 2,
         )
         ax.set_ylim(len(pairs) - 0.5, -0.5)
@@ -202,7 +205,7 @@ def draw_convergence_comparisons(
             Patch(
                 color=style.NEUTRAL,
                 alpha=0.15,
-                label="floor: starts nudged by float32 roundoff",
+                label="floor: starts nudged by FP32 roundoff",
             ),
         ],
         ncols=3,

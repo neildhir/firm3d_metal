@@ -175,9 +175,9 @@ def cuda_100k_table(settings: Settings) -> str:
             rows.append(cuda_100k_row(settings.short_name(bench), mac, case))
     return tabular(
         "llllll",
-        r"Case & Mac & Lost: Metal / CUDA f64 / f32 & "
-        r"Fates differ: Metal vs f64 & f64 vs f32 & "
-        r"Time [s]: Metal / A100 f64 / f32 \\",
+        r"Case & Mac & Lost: Metal / CUDA FP64 / FP32 & "
+        r"Fates differ: Metal vs FP64 & FP64 vs FP32 & "
+        r"Time [s]: Metal / A100 FP64 / FP32 \\",
         rows,
     )
 

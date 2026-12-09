@@ -26,15 +26,27 @@ FAINT = 0.3  # alpha of what sits behind the lines (individual cells, floors)
 ALPHA = 0.7  # lets coincident curves show through one another
 
 BACKENDS = {  # leg -> legend text, colour
-    "cpu": ("CPU, float64", CPU),
-    "metal": ("Metal GPU, float32", METAL),
-    "cuda": ("CUDA A100, float64", CUDA),
+    "cpu": ("CPU, FP64", CPU),
+    "metal": ("Metal GPU, FP32", METAL),
+    "cuda": ("CUDA A100, FP64", CUDA),
 }
 # line widths by backend [pt]: drawn in this order, widest first, curves that
 # coincide (the CPU's, Metal's and CUDA's of one ensemble) show as nested lines
 WIDTHS = {"cpu": 2.0, "metal": 1.1, "cuda": 0.5}
 LINESTYLES: tuple[LineStyleType, ...] = ("-", "--", ":", "-.")  # by Mac, config order
 MARKERS = ("o", "s", "D", "^", "v", "P")
+
+
+# the paper's names for the precisions (Float64 and Float32 introduced once
+# in the text as FP64 and FP32), for labels the figures take from elsewhere
+PRECISION_NAMES = {"float64": "FP64", "float32": "FP32"}
+
+
+def precision_names(text: str) -> str:
+    """Text with float64 and float32 written as the paper writes them."""
+    for word, name in PRECISION_NAMES.items():
+        text = text.replace(word, name)
+    return text
 
 
 def apply(layout: Layout) -> None:
