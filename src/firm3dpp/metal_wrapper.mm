@@ -28,6 +28,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -250,8 +251,26 @@ DispatchMemory& dispatch_memory() {
 }
 
 // Safety cap on steps per particle, so a step size collapsing to zero
-// surfaces as an error instead of an endless host loop.
+// surfaces as an error instead of an endless host loop. DT_COLLAPSE_REL
+// catches the usual collapse sooner (below).
 constexpr long MAX_TRACE_STEPS = 1000000000;
+
+// A step this small relative to the particle's tmax has collapsed: a
+// tolerance finer than float can meet fails every error test, and the step
+// controller shrinks the step at least fivefold per rejection, so it falls
+// past this within a few dispatches, where the step cap would take hours.
+// Real steps are four or more orders larger (about 1e-9 to 1e-7 s in 10 ms
+// alpha traces), and a collisional step cut to land on tmax is at least one
+// float ulp of t, about 3e-8 of tmax.
+constexpr float DT_COLLAPSE_REL = 1e-12f;
+
+// x in an error message, to three significant figures in scientific form
+// (std::to_string's fixed six decimals print a collapsed step as 0.000000).
+static std::string sci(double x) {
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.3g", x);
+    return buf;
+}
 
 // Collisional dispatch planning. A collisional step's cost is not steady: the
 // kick sub-steps in proportion to the step size, the step size grows up to
@@ -1410,6 +1429,14 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                         "magnetic axis)");
                 }
                 if (!left_host[i] && t_host[i] < tmax_f[i]) {
+                    if (!(dt_host[i] > DT_COLLAPSE_REL * tmax_f[i])) {
+                        throw std::runtime_error(
+                            "Metal tracing: particle " + std::to_string(i) +
+                            "'s step collapsed to " + sci(dt_host[i]) + " s at t = " +
+                            sci(t_host[i]) + " s, below " + sci(DT_COLLAPSE_REL) +
+                            " of its tmax: the tolerance is likely finer than "
+                            "float32 can meet, so every step fails its error test");
+                    }
                     active_ids.push_back((uint32_t)i);
                 }
             }

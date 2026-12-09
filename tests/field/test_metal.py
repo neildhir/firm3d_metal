@@ -1447,6 +1447,23 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "particle 0 hit a non-finite step"):
             self.trace(stz, self.vpar, self.tmax)
 
+    def test_collapsed_step_raises(self):
+        # a tolerance far finer than float32 resolves fails every error test,
+        # so the step shrinks without bound; the host must report it within a
+        # few dispatches, not run on to its step cap for hours. In a fresh
+        # interpreter, so that a regression fails at its timeout, not hangs
+        script = FRESH_TRACE_SETUP + (
+            "try:\n"
+            "    trace_particles_boozer_gpu(cfield, stz, vpar, tmax=1e-6, mass=m, "
+            "charge=q, Ekin=E, tol=1e-30, forget_exact_path=True)\n"
+            "    message = 'finished'\n"
+            "except RuntimeError as e:\n"
+            "    message = str(e)\n"
+            "np.save(sys.argv[1], np.array(message))\n"
+        )
+        message, _ = run_fresh_interpreter(script, dict(os.environ))
+        self.assertRegex(str(message), r"step collapsed to .* below 1e-12 of its tmax")
+
     def test_partial_simd_block_matches_full(self):
         # 13 and 5 particles both leave a partial 8-particle block; a
         # particle's trajectory must be bitwise independent of its block
