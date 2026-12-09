@@ -255,14 +255,13 @@ def _save_trajectories(
         local_tmax = np.maximum(chunk_end - current_time, 0.0)
 
         step_data = trace_chunk(inits, parallel_speeds, local_tmax, dt, mu)
-        # the Metal kernel stops a survivor at the first step boundary at or
-        # past local_tmax in the field's precision, so a chunk that ended
-        # before it ended in a loss (CUDA's compares with tmax in double,
-        # where this rule could miss only a loss within one float32 ulp of
-        # it). Deciding in absolute time instead, with a relative tolerance,
-        # let losses late in a long trace through as survivors, which were
-        # then launched again from outside the plasma.
-        keep = step_data[:, 0] >= local_tmax.astype(dtype)
+        # the kernel stops a survivor at the first step boundary at or past
+        # local_tmax (Metal's too: its wrapper rounds tmax up to a float), so
+        # a chunk that ended before it ended in a loss. Deciding in absolute
+        # time instead, with a relative tolerance, let losses late in a long
+        # trace through as survivors, which were then launched again from
+        # outside the plasma.
+        keep = step_data[:, 0] >= local_tmax
         step_data[:, 0] += current_time
         current_time = step_data[:, 0]
 

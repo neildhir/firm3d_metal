@@ -1245,6 +1245,19 @@ static void check_particle_arrays(int nparticles, const py::array& init_pos,
     }
 }
 
+// tmax as the kernel compares with it: the smallest float at or above it.
+// Metal has no double, so t is compared with a float tmax, and rounded to the
+// nearest float a tmax such as 1e-2 lands below the double value. A survivor
+// could then stop there, short of tmax, and a caller comparing its time with
+// the double tmax would count it lost. CUDA compares in double, so its
+// survivors end at or past tmax; rounding up keeps that contract, at a cost
+// of at most one float ulp of tracing time.
+static float tmax_as_float(double tmax) {
+    const float f = (float)tmax;
+    return (double)f < tmax ? std::nextafter(f, std::numeric_limits<float>::infinity())
+                            : f;
+}
+
 static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams params,
                                   py::array_t<float>& init_pos,
                                   py::array_t<float>& vtang,
@@ -1278,7 +1291,7 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         double* tmax_arr = array_ptr(tmax);
         vector<float> tmax_f(nparticles);
         for (int i = 0; i < nparticles; ++i) {
-            tmax_f[i] = (float)tmax_arr[i];
+            tmax_f[i] = tmax_as_float(tmax_arr[i]);
         }
 
         int nblocks = nparticles / PARTICLES_PER_BLOCK + 1;

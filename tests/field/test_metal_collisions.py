@@ -33,6 +33,7 @@ from firm3d.field.boozermagneticfield import (
     InterpolatedBoozerField,
 )
 from firm3d.field.coordinates import boozer_to_cylindrical
+from firm3d.trajectory_helpers import compute_loss_fraction
 from firm3d.field.collisions import (
     ThermalBackground,
     trace_particles_boozer_with_collisions,
@@ -75,6 +76,17 @@ PHILOX, CHANDRASEKHAR, COEFFICIENTS, KICK, NORMALS = range(5)
 # density each, all at one temperature.
 N_E_AXIS = 1e20  # electron density on axis [m^-3]
 T_AXIS_EV = 11.5e3  # temperature on axis [eV]
+
+
+def tmax_as_float(tmax: float) -> np.float32:
+    """
+    The time a collisional survivor ends on: the float the Metal wrapper
+    compares times with, the smallest at or above tmax, so that survivors
+    end at or past tmax in double, as CUDA's do.
+    """
+    f = np.float32(tmax)
+    # compared in double: numpy compares a float32 with a Python float in float32
+    return f if float(f) >= tmax else np.nextafter(f, np.float32(np.inf))
 
 
 def reactor_backgrounds(
@@ -317,7 +329,7 @@ class TestMetalCollisionsBoozer(unittest.TestCase):
             rng_seed=seed,
         )
         self.assertTrue(np.all(np.isfinite(out)), f"non-finite results, seed {seed}")
-        np.testing.assert_array_equal(out[:, 0], np.float32(tmax), f"seed {seed}")
+        np.testing.assert_array_equal(out[:, 0], tmax_as_float(tmax), f"seed {seed}")
         v, vpar = out[:, 5], out[:, 4]
         self.assertTrue(
             np.all(v >= np.abs(vpar) * (1 - 1e-6)),
@@ -384,6 +396,34 @@ class TestMetalCollisionsBoozer(unittest.TestCase):
         self.assertLess(ratio, 0.87, f"<v>/v0 = {ratio:.3f}; too much drag")
         self.assertAlmostEqual(np.mean(xi), 0.5, delta=0.05)
 
+    def test_survivors_are_not_counted_lost(self):
+        """
+        Upstream's compute_loss_fraction counts a trace that ends before tmax,
+        in double, as a loss. Collisional survivors land on the float tmax the
+        kernel compares with; rounded to nearest, 1e-6 lands 2.5e-15 s below
+        the double value, beyond its 1e-15 margin, and every survivor read as
+        lost. The wrapper rounds tmax up instead.
+        """
+        electrons = ThermalBackground(
+            lambda s: 1e25, lambda s: 10e3, ELECTRON_MASS, -ELEMENTARY_CHARGE
+        )
+        n, tmax = 64, 1e-6
+        out = trace_particles_boozer_with_collisions_gpu(
+            self.cfield,
+            self.launch(n, 0),
+            0.5 * V_ALPHA * np.ones(n),
+            backgrounds=electrons,
+            tmax=tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            rng_seed=0,
+        )
+        self.assertTrue(np.all(out[:, 0] >= tmax), "a survivor ended short of tmax")
+        _, lost = compute_loss_fraction([row[None, :5] for row in out], tmax=tmax)
+        self.assertEqual(lost[-1], 0.0)
+
     def test_cpu_and_gpu_agree_at_tmax(self):
         """
         Upstream's endpoint regression test: tmax is a tenth of one orbit
@@ -419,7 +459,7 @@ class TestMetalCollisionsBoozer(unittest.TestCase):
             self.cfield, stz.copy(), vpar.copy(), **kw
         )
         np.testing.assert_allclose(cpu[:, 0], tmax, rtol=1e-12)
-        np.testing.assert_array_equal(gpu[:, 0], np.float32(tmax))
+        np.testing.assert_array_equal(gpu[:, 0], tmax_as_float(tmax))
         for who, v in (("CPU", cpu[:, 5]), ("GPU", gpu[:, 5])):
             moved = np.mean(np.abs(v - v0) > 1e-5 * v0)
             self.assertGreater(moved, 0.99, f"{who}: final kick missing, seed {seed}")
@@ -618,7 +658,7 @@ class TestMetalCollisionsCartesian(unittest.TestCase):
         }
 
         def moments(out: np.ndarray, tmax: float, who: str) -> tuple[float, float]:
-            confined = out[:, 0] == np.float32(tmax)
+            confined = out[:, 0] == tmax_as_float(tmax)
             self.assertGreater(np.mean(confined), 0.95, f"{who} losses at {tmax:g}")
             v = out[confined, 5]
             return np.mean(v**2) / V_ALPHA**2, np.mean(out[confined, 4] / v)

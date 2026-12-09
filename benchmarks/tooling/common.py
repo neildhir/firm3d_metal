@@ -79,10 +79,12 @@ def particle(cfg: dict[str, Any]) -> Particle:
 
 
 # Survivor classification margin, relative to tmax. The GPU integrates time in
-# float32 and stops at the first step boundary at or after tmax, so a survivor
-# can finish exactly on float32(tmax), which sits ~2.2e-9 below the float64
-# tmax at tmax = 1e-2 (one float32 ulp there is ~9.3e-10). 1e-6 is comfortably
-# above that and far below any physical loss-time spacing.
+# float32 and stops at the first step boundary at or after its float tmax.
+# Before suite version 4 the Metal wrapper rounded tmax to the nearest float,
+# so a survivor of a filed run can finish exactly on float32(tmax), which sits
+# ~2.2e-9 below the float64 tmax at tmax = 1e-2 (one float32 ulp there is
+# ~9.3e-10); the wrapper now rounds up. 1e-6 is comfortably above that and
+# far below any physical loss-time spacing.
 # The benchmark suite's version, which every run records. make_plots.py
 # plots only the runs of the current version, so that one table never mixes
 # runs whose results or timings could differ for reasons other than the
@@ -90,7 +92,7 @@ def particle(cfg: dict[str, Any]) -> Particle:
 # run's results or timings: the Metal kernel or wrapper (beyond comments),
 # the CPU or GPU tracers, the leg scripts' timed regions. Changes to a
 # benchmark's config need no bump: the config's fingerprint retires its runs.
-SUITE_VERSION = 3
+SUITE_VERSION = 4
 
 # the repository, the benchmarks folder, and its suite: one folder per
 # benchmark, holding its config.yaml, its page (README.md) and its plots/
