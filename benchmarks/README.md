@@ -323,6 +323,8 @@ benchmarks/
 ├── README.md            this page
 ├── run_benchmark.py     the one command: checks, both legs, filing
 ├── make_plots.py        figures and page tables from every run
+├── make_paper_figures.py  the paper's figures, tables and numbers (paper_figures/config.yaml)
+├── paper_figures/       its code and config: which runs each figure shows, the Macs' names
 ├── suite/               the benchmarks, one folder each (suite/README.md describes them)
 │   └── <benchmark>/
 │       ├── config.yaml  its workload (and its kind)
