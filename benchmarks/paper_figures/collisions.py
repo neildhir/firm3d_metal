@@ -4,6 +4,7 @@ and at the tight one (tooling/analysis/collision_stats.py)."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -11,9 +12,9 @@ from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
 import make_plots as mp
-from paper_figures import data, style
-from paper_figures.agreement import Interval
-from paper_figures.data import Benchmark
+from paper_figures import data, reference_cache, style
+from paper_figures.agreement import Interval, record
+from paper_figures.data import Benchmark, MacRun
 from paper_figures.settings import Settings
 from tooling.analysis import collision_stats as cs
 from tooling.common import lost_mask
@@ -64,16 +65,30 @@ def draw_distributions(
             (data.final_states(m, "cpu"), style.CPU, ls),
             (data.final_states(m, "metal"), style.METAL, ls),
         ]
-    cuda = data.cuda_collisional(b)
-    if cuda is not None:
-        curves.append((cuda, style.CUDA, "-"))
-    variables = [
-        cs.final_variables(states[~lost_mask(states[:, 0], tmax)], v0)
-        for states, _, _ in curves
-    ]
+    variables = [confined_variables(states, tmax, v0) for states, _, _ in curves]
+    drew_cuda = False
     for ax, key in zip(axes, keys, strict=True):
         pooled = np.concatenate([v[key] for v in variables])
-        bins = np.linspace(pooled.min(), pooled.max(), mp.DISTRIBUTION_BINS + 1)
+
+        def cuda_histogram(key: str = key, pooled: np.ndarray = pooled) -> dict:
+            x = confined_variables(data.cuda_collisional(b), tmax, v0)[key]
+            edges = np.linspace(
+                min(pooled.min(), x.min()),
+                max(pooled.max(), x.max()),
+                mp.DISTRIBUTION_BINS + 1,
+            )
+            density, _ = np.histogram(x, edges, density=True)
+            return {"edges": edges.tolist(), "density": density.tolist()}
+
+        hist = reference_cache.get(b, f"histogram/{key}", cuda_histogram)
+        bins: list[float] = (
+            np.linspace(pooled.min(), pooled.max(), mp.DISTRIBUTION_BINS + 1).tolist()
+            if hist is None
+            else hist["edges"]
+        )
+        if hist is not None:
+            ax.stairs(hist["density"], bins, color=style.CUDA, alpha=style.ALPHA)
+            drew_cuda = True
         for v, (_, color, ls) in zip(variables, curves, strict=True):
             ax.hist(
                 v[key],
@@ -87,7 +102,14 @@ def draw_distributions(
         ax.set_xlabel(VARIABLES[key])
     axes[0].set_ylabel(r"probability density")
     axes[0].set_title(settings.short_name(b.name), loc="left")
-    return cuda is not None
+    return drew_cuda
+
+
+def confined_variables(
+    states: np.ndarray, tmax: float, v0: float
+) -> dict[str, np.ndarray]:
+    """collision_stats.final_variables of the particles confined at tmax."""
+    return cs.final_variables(states[~lost_mask(states[:, 0], tmax)], v0)
 
 
 def draw_shifts(ax: Axes, benches: list[Benchmark], settings: Settings) -> list[Line2D]:
@@ -143,13 +165,20 @@ def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
                 style.marker(settings.macs, m.mac),
             )
         )
-    cuda = data.cuda_collisional(b)
-    if cuda is not None:
-        n = b.cfg.ensemble().nparticles
-        for m in b.macs:
-            c = cs.compare(cuda, data.final_states(m, "metal"), tmax, v0)
+    n = b.cfg.ensemble().nparticles
+    for m in b.macs:
+
+        def metal_vs_double(m: MacRun = m) -> dict[str, Any]:
+            c = cs.compare(
+                data.cuda_collisional(b), data.final_states(m, "metal"), tmax, v0
+            )
+            v = c.variables["v"]
+            return record(v.mean_shift, v.mean_shift_ci)
+
+        rec = reference_cache.get(b, f"speed-shift/{m.mac.label}", metal_vs_double)
+        if rec is not None:
             label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
-            found.append(speed_interval(c, label, style.CUDA, "s"))
+            found.append(Interval.recorded(rec, label, style.CUDA, "s"))
     return found
 
 

@@ -30,7 +30,7 @@ class MacRun:
     runs: int  # how many filed runs its timings are the medians over
 
 
-@dataclass(frozen=True, eq=False)  # hashed by identity, for cuda_traces' cache
+@dataclass(frozen=True, eq=False)  # hashed by identity, for the CUDA caches
 class Benchmark:
     name: str
     cfg: config.BenchmarkConfig
@@ -74,14 +74,49 @@ def final_states(m: MacRun, leg: str, ncols: int | None = None) -> np.ndarray:
 def cuda_traces(b: Benchmark) -> refs.ReferenceTraces | None:
     """The CUDA reference run's traces of the benchmark's validation
     particles, or None if no reference covers it or its data are absent."""
-    reference = mp.reference_data(b.cfg, b.name)
-    return None if reference is None else reference[1]
+    ref = refs.reference_for(b.name, refs.load_references(mp.BENCH_DIR / "references"))
+    if ref is None:
+        return None
+    return refs.load_traces(ref, b.name, b.cfg.ensemble().nparticles)
 
 
-def cuda_collisional(b: Benchmark) -> np.ndarray | None:
-    """CUDA's (n, 6) collisional final states, as the legs file them."""
+def cuda_trace(b: Benchmark, precision: str) -> np.ndarray:
+    """CUDA's (n, 5) final states in "double" or "single" precision.
+
+    Raises
+    ------
+    RuntimeError
+        If the reference data are not here (reference_cache.get computes
+        only where they are).
+    """
+    return required_traces(b).traces[precision]
+
+
+@functools.cache
+def cuda_collisional(b: Benchmark) -> np.ndarray:
+    """CUDA's (n, 6) collisional final states, as the legs file them (a
+    Cartesian file's mapped to s once: seconds of field build).
+
+    Raises
+    ------
+    RuntimeError
+        If the reference data are not here.
+    """
+    return refs.reference_final_states(required_traces(b), b.cfg)
+
+
+def required_traces(b: Benchmark) -> refs.ReferenceTraces:
+    """The benchmark's CUDA traces, which must be here.
+
+    Raises
+    ------
+    RuntimeError
+        If they are not.
+    """
     traces = cuda_traces(b)
-    return None if traces is None else refs.reference_final_states(traces, b.cfg)
+    if traces is None:
+        raise RuntimeError(f"{b.name}: CUDA reference data needed but absent")
+    return traces
 
 
 def loss_curve(final: np.ndarray, tmax: float) -> tuple[np.ndarray, np.ndarray]:

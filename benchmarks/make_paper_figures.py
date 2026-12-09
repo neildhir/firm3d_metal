@@ -12,9 +12,12 @@ runs (results/) and the studies' results, and writes into OUT:
 
 Runs are chosen as the benchmark pages choose them (make_plots.py): the
 current suite version and workload, sanity check passed, one Mac's runs
-pooled only where their code and setup match. Figures that compare with
-upstream's CUDA runs need the reference data (references/); without them
-those comparisons are left out, with a warning.
+pooled only where their code and setup match. Upstream's A100 runs are not
+ours to publish and stay on the machine that holds them (references/):
+where they are, every CUDA quantity the figures draw is recorded in
+OUT/cuda_reference.json, and elsewhere the figures draw it from there
+(paper_figures/reference_cache.py). OUT is the paper's private repository,
+never the fork.
 
 Usage
 -----
@@ -37,6 +40,7 @@ from paper_figures import (
     appendix,
     collisions,
     latex,
+    reference_cache,
     studies,
     style,
     throughput,
@@ -68,10 +72,12 @@ def main(config_path: Path, out: Path) -> None:
     settings = paper_settings.load(config_path)
     style.apply(settings.layout)
     out.mkdir(parents=True, exist_ok=True)
+    cache = reference_cache.use(out)
     figures = {}
     for name, draw in FIGURES.items():
         figures[name] = draw(settings, out)
         log.info("%s: %d run(s)", name, len(figures[name]))
+    cache.save()
     fork = git_state()
     latex.write_all(settings, out, fork)
     provenance = {

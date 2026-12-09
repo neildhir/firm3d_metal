@@ -56,6 +56,7 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
         accuracy.draw_drift_vs_tolerance(wall, b, settings)
         accuracy.draw_work_precision(speed, b, settings)
         physics.set_visible(False)
+        with_cuda = False
     else:
         for m in b.macs:
             throughput.draw_scaling(wall, speed, b, m, settings)
@@ -64,8 +65,7 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
         speed.set_xlabel(r"particles")
         speed.set_ylabel(r"speedup")
         speed.set_ylim(bottom=0)
-        draw_physics(physics, b, settings)
-    with_cuda = data.cuda_traces(b) is not None
+        with_cuda = draw_physics(physics, b, settings)
     style.legend_below(
         fig,
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
@@ -74,18 +74,19 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
     style.save(fig, out, name)
 
 
-def draw_physics(ax: Axes, b: Benchmark, settings: Settings) -> None:
-    """The benchmark's physics check, by kind."""
+def draw_physics(ax: Axes, b: Benchmark, settings: Settings) -> bool:
+    """The benchmark's physics check, by kind; whether CUDA's was drawn."""
     if b.cfg.kind in COLLISION_KINDS:
-        collisions.draw_distributions([ax], b, settings, keys=("v",))
+        drew_cuda = collisions.draw_distributions([ax], b, settings, keys=("v",))
         ax.set_title("", loc="left")
-        return
+        return drew_cuda
     if any_lost(b):
-        agreement.draw_loss_curves(ax, b, settings)
+        drew_cuda = agreement.draw_loss_curves(ax, b, settings)
         ax.set_xlabel(r"time [s]")
         ax.set_ylabel(r"fraction lost")
-    else:
-        draw_survivors(ax, b, settings)
+        return drew_cuda
+    draw_survivors(ax, b, settings)
+    return False
 
 
 def any_lost(b: Benchmark) -> bool:

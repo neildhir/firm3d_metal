@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ import yaml
 
 import make_paper_figures as mpf
 import make_plots as mp
-from paper_figures import data, latex, throughput
+from paper_figures import data, latex, reference_cache, throughput
 from paper_figures import settings as paper_settings
 from tests.benchmarks.support import (
     N,
@@ -273,6 +274,68 @@ class TestSettings(unittest.TestCase):
         config["machines"].append({**config["machines"][0], "tag": "other"})
         with self.assertRaisesRegex(ValueError, "share a label"):
             self.load(config)
+
+
+class TestReferenceCache(unittest.TestCase):
+    """The record of CUDA quantities (paper_figures/reference_cache.py)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / reference_cache.FILE
+        self.bench = mock.Mock(spec=data.Benchmark)
+        self.bench.name = "bench"
+        self.traces = types.SimpleNamespace(path=Path("ref.csv"), sha256="abc")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cache(self, traces: Any) -> reference_cache.Cache:
+        """A cache over the record, the reference data present if traces."""
+        patcher = mock.patch.object(data, "cuda_traces", return_value=traces)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reference_cache.Cache(self.path)
+
+    def test_computes_and_records_where_the_data_are(self) -> None:
+        cache = self.cache(self.traces)
+        self.assertEqual(cache.get(self.bench, "k", lambda: [1.0, 2.0]), [1.0, 2.0])
+        cache.save()
+        record = json.loads(self.path.read_text())["benchmarks"]["bench"]
+        self.assertEqual(record["k"], [1.0, 2.0])
+        self.assertEqual(record["source"], {"file": "ref.csv", "sha256": "abc"})
+
+    def test_reads_the_record_without_the_data_and_never_computes(self) -> None:
+        cache = self.cache(self.traces)
+        cache.get(self.bench, "k", lambda: {"change": 0.1})
+        cache.save()
+        mock.patch.stopall()
+
+        def compute() -> None:
+            raise AssertionError("computed without the reference data")
+
+        again = self.cache(None)
+        self.assertEqual(again.get(self.bench, "k", compute), {"change": 0.1})
+        again.save()  # nothing recomputed: the record stays as written
+        self.assertEqual(
+            json.loads(self.path.read_text())["benchmarks"]["bench"]["k"],
+            {"change": 0.1},
+        )
+
+    def test_no_data_and_no_record_gives_nothing(self) -> None:
+        cache = self.cache(None)
+        self.assertIsNone(cache.get(self.bench, "k", lambda: 1.0))
+        cache.save()
+        self.assertFalse(self.path.exists())
+
+    def test_recomputing_a_benchmark_drops_its_stale_keys(self) -> None:
+        cache = self.cache(self.traces)
+        cache.get(self.bench, "metal-vs-double/Mac 9", lambda: 1.0)
+        cache.save()
+        fresh = reference_cache.Cache(self.path)
+        fresh.get(self.bench, "loss-curve", lambda: 2.0)
+        fresh.save()
+        record = json.loads(self.path.read_text())["benchmarks"]["bench"]
+        self.assertNotIn("metal-vs-double/Mac 9", record)
 
 
 class TestHelpers(unittest.TestCase):

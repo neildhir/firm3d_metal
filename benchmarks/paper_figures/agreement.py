@@ -5,13 +5,14 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
-from paper_figures import data, style
-from paper_figures.data import Benchmark
+from paper_figures import data, reference_cache, style
+from paper_figures.data import Benchmark, MacRun
 from paper_figures.settings import Settings
 from tooling.analysis import physics_check as phys
 from tooling.plotting.common import warn
@@ -62,13 +63,23 @@ def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings) -> bool:
             ax.step(
                 times, lost, where="post", color=color, linestyle=ls, alpha=style.ALPHA
             )
-    traces = data.cuda_traces(b)
-    if traces is not None:
-        times, lost = data.loss_curve(traces.traces["double"], tmax)
-        ax.step(times, lost, where="post", color=style.CUDA, alpha=style.ALPHA)
+
+    def cuda_curve() -> dict[str, list[float]]:
+        times, lost = data.loss_curve(data.cuda_trace(b, "double"), tmax)
+        return {"times": times.tolist(), "fraction": lost.tolist()}
+
+    curve = reference_cache.get(b, "loss-curve", cuda_curve)
+    if curve is not None:
+        ax.step(
+            curve["times"],
+            curve["fraction"],
+            where="post",
+            color=style.CUDA,
+            alpha=style.ALPHA,
+        )
     ax.set_xscale("log")
     ax.set_yscale("log")
-    return traces is not None
+    return curve is not None
 
 
 @dataclass(frozen=True)
@@ -80,6 +91,18 @@ class Interval:
     ci: tuple[float, float]  # 95% (physics_check.CONFIDENCE)
     color: str
     marker: str
+
+    @classmethod
+    def recorded(
+        cls, record: dict[str, Any], label: str, color: str, marker: str
+    ) -> "Interval":
+        """An interval from its record (record)."""
+        return cls(label, record["change"], tuple(record["ci"]), color, marker)
+
+
+def record(change: float, ci: tuple[float, float]) -> dict[str, Any]:
+    """A change and its interval, as reference_cache records them."""
+    return {"change": float(change), "ci": [float(ci[0]), float(ci[1])]}
 
 
 def loss_agreement(settings: Settings, out: Path) -> list[dict[str, str | None]]:
@@ -138,17 +161,29 @@ def intervals(
                 style.marker(settings.macs, m.mac),
             )
         )
-    traces = data.cuda_traces(b)
-    if traces is not None:
-        double, single = traces.traces["double"], traces.traces["single"]
-        for m in b.macs:
-            c = phys.compare(double, data.final_states(m, "metal", 5), tmax)
+    for m in b.macs:
+
+        def metal_vs_double(m: MacRun = m) -> dict[str, Any]:
+            c = phys.compare(
+                data.cuda_trace(b, "double"), data.final_states(m, "metal", 5), tmax
+            )
+            return record(c.loss_change, c.loss_change_ci)
+
+        rec = reference_cache.get(b, f"metal-vs-double/{m.mac.label}", metal_vs_double)
+        if rec is not None:
             label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
-            found.append(interval(c, label, style.CUDA, "s"))
-        c = phys.compare(double, single, tmax)
-        found.append(
-            interval(c, f"CUDA single vs CUDA double, {n:,}", style.NEUTRAL, "s")
+            found.append(Interval.recorded(rec, label, style.CUDA, "s"))
+
+    def single_vs_double() -> dict[str, Any]:
+        c = phys.compare(
+            data.cuda_trace(b, "double"), data.cuda_trace(b, "single"), tmax
         )
+        return record(c.loss_change, c.loss_change_ci)
+
+    rec = reference_cache.get(b, "single-vs-double", single_vs_double)
+    if rec is not None:
+        label = f"CUDA single vs CUDA double, {n:,}"
+        found.append(Interval.recorded(rec, label, style.NEUTRAL, "s"))
     return found + study
 
 
