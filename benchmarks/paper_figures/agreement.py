@@ -178,7 +178,7 @@ def intervals(
 
         rec = reference_cache.get(b, f"metal-vs-double/{m.mac.key}", metal_vs_double)
         if rec is not None:
-            label = f"Metal ({m.mac.label}) vs CUDA FP64, {n:,}"
+            label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
             found.append(Interval.recorded(rec, label, style.CUDA, "s"))
 
     def single_vs_double() -> dict[str, Any]:
@@ -189,7 +189,7 @@ def intervals(
 
     rec = reference_cache.get(b, "single-vs-double", single_vs_double)
     if rec is not None:
-        label = f"CUDA FP32 vs CUDA FP64, {n:,}"
+        label = f"CUDA single vs CUDA double, {n:,}"
         found.append(Interval.recorded(rec, label, style.NEUTRAL, "s"))
     return found + study
 
@@ -207,12 +207,12 @@ def cuda_100k_comparisons(settings: Settings) -> dict[str, list[Interval]]:
         ("CUDA double", "Metal single"): (
             style.CUDA,
             "D",
-            "Metal ({mac}) vs CUDA FP64",
+            "Metal ({mac}) vs CUDA double",
         ),
         ("CUDA double", "CUDA single"): (
             style.NEUTRAL,
             "D",
-            "CUDA FP32 vs CUDA FP64",
+            "CUDA single vs CUDA double",
         ),
     }
     for folder in settings.figures.cuda_100k:

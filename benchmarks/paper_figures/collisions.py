@@ -184,7 +184,7 @@ def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
 
         rec = reference_cache.get(b, f"speed-shift/{m.mac.key}", metal_vs_double)
         if rec is not None:
-            label = f"Metal ({m.mac.label}) vs CUDA FP64, {n:,}"
+            label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
             found.append(Interval.recorded(rec, label, style.CUDA, "s"))
     return found
 
@@ -212,7 +212,7 @@ def cuda_100k_shifts(settings: Settings) -> dict[str, list[Interval]]:
                     v = d["variables"]["v"]
                     found.setdefault(bench, []).append(
                         Interval(
-                            f"Metal ({mac}) vs CUDA FP64, 100,000",
+                            f"Metal ({mac}) vs CUDA double, 100,000",
                             v["mean_shift"],
                             tuple(v["mean_shift_ci"]),
                             style.CUDA,
