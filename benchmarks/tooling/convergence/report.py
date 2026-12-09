@@ -34,6 +34,12 @@ GRADIENT_COLUMNS = slice(1, 4)
 PLOT_DPI = 150
 WIDE_FIGURE_IN = 9.0  # figures this wide [in] or wider: legends in two columns
 LABEL_WIDTH = 34  # characters per line of a comparison's label in the plot
+# readable without colour: a Metal comparison's marker against two CPU runs',
+# |B|'s against its gradient's, and one line style per benchmark
+COMPARED_MARKERS = {True: "o", False: "s"}
+FIELD_MARKERS = {"B": "s", "gradient": "D"}
+BENCHMARK_LINESTYLES = ("-", "--", ":", "-.")
+FLOOR_ALPHA = 0.15  # the floor band behind the comparisons
 
 
 @dataclass(frozen=True)
@@ -287,7 +293,7 @@ def plot_loss_vs_resolution(
     for ax, (name, runs) in zip(axes, results.items(), strict=True):
         pc.style_axis(ax)
         scan_tol = study.cases[name].scan_tol
-        for backend, color in (("cpu", pc.C_CPU), ("metal", pc.C_GPU)):
+        for backend, line in (("cpu", "cpu"), ("metal", "gpu")):
             scan = sorted(
                 (
                     r
@@ -296,14 +302,14 @@ def plot_loss_vs_resolution(
                 ),
                 key=lambda r: r.spec.resolution,
             )
-            draw_losses(ax, scan, color, "o" if backend == "cpu" else "s", True)
+            draw_losses(ax, scan, line, "o" if backend == "cpu" else "s", True)
             others = [
                 r
                 for r in runs.values()
                 if r.spec.backend == backend and not is_scan(r.spec, scan_tol)
             ]
             for r in others:
-                draw_losses(ax, [r], color, off_scan_marker(r.spec), False)
+                draw_losses(ax, [r], line, off_scan_marker(r.spec), False)
         ax.set_xscale("log", base=2)
         resolutions = sorted({r.spec.resolution for r in runs.values()})
         ax.set_xticks(resolutions, [str(n) for n in resolutions])
@@ -316,9 +322,10 @@ def plot_loss_vs_resolution(
 
 
 def draw_losses(
-    ax: Any, runs: list[RunResult], color: str, marker: str, scan: bool
+    ax: Any, runs: list[RunResult], backend: str, marker: str, scan: bool
 ) -> None:
-    """Runs' loss fractions [%] with their intervals, joined when a scan."""
+    """Runs' loss fractions [%] with their intervals, joined in the backend's
+    line style when a scan (pc.backend_line), open markers off it."""
     if not runs:
         return
     x = np.array([r.spec.resolution * x_offset(r.spec, scan) for r in runs])
@@ -329,17 +336,18 @@ def draw_losses(
             for r, y_ in zip(runs, y, strict=True)
         ]
     ).T
+    line = pc.backend_line(backend)
+    if not scan:
+        line["linestyle"] = "none"
     ax.errorbar(
         x,
         y,
         yerr=err,
-        color=color,
         marker=marker,
-        markerfacecolor=color if scan else "none",
-        linestyle="-" if scan else "none",
-        linewidth=pc.LINEWIDTH,
+        markerfacecolor=line["color"] if scan else "none",
         alpha=pc.ALPHA,
         capsize=3,
+        **line,
     )
 
 
@@ -376,22 +384,23 @@ def off_scan_marker(spec: st.RunSpec) -> str:
 def loss_legend() -> list[tuple[Line2D, str]]:
     """Legend entries of the loss plot."""
 
-    def entry(color: str, marker: str, filled: bool = True) -> Line2D:
+    def entry(color: str, marker: str) -> Line2D:
         return Line2D(
-            [],
-            [],
-            color=color,
-            marker=marker,
-            markerfacecolor=color if filled else "none",
-            linestyle="-" if filled else "none",
+            [], [], color=color, marker=marker, markerfacecolor="none", linestyle="none"
         )
 
     return [
-        (entry(pc.C_CPU, "o"), "CPU float64, its interpolant"),
-        (entry(pc.C_GPU, "s"), "Metal float32, table of the exact field"),
-        (entry(pc.TEXT_2, "^", False), "tighter tolerance"),
-        (entry(pc.C_GPU, "D", False), "Metal, table of the CPU's interpolant (suite)"),
-        (entry(pc.C_GPU, "v", False), "Metal, starts nudged by float32 roundoff"),
+        (
+            Line2D([], [], marker="o", **pc.backend_line("cpu")),
+            "CPU FP64, its interpolant",
+        ),
+        (
+            Line2D([], [], marker="s", **pc.backend_line("gpu")),
+            "Metal FP32, table of the exact field",
+        ),
+        (entry(pc.C_NEUTRAL, "^"), "tighter tolerance"),
+        (entry(pc.C_GPU, "D"), "Metal, table of the CPU's interpolant (suite)"),
+        (entry(pc.C_GPU, "v"), "Metal, starts nudged by FP32 roundoff"),
     ]
 
 
@@ -412,14 +421,16 @@ def plot_comparisons(
         for i, (spec, c) in enumerate(pairs):
             lo, hi = c.loss_change_ci
             if is_floor(runs[spec.a], runs[spec.b]):
-                ax.axvspan(100 * lo, 100 * hi, color=pc.GRID, alpha=pc.ALPHA, zorder=0)
+                ax.axvspan(
+                    100 * lo, 100 * hi, color=pc.C_NEUTRAL, alpha=FLOOR_ALPHA, zorder=0
+                )
             metal = "metal" in (runs[spec.a].backend, runs[spec.b].backend)
             ax.errorbar(
                 100 * c.loss_change,
                 i,
                 xerr=[[100 * (c.loss_change - lo)], [100 * (hi - c.loss_change)]],
                 color=pc.C_GPU if metal else pc.C_CPU,
-                marker="o",
+                marker=COMPARED_MARKERS[metal],
                 capsize=3,
                 alpha=pc.ALPHA,
             )
@@ -432,7 +443,7 @@ def plot_comparisons(
                 fontsize=8,
                 color=pc.TEXT_2,
             )
-        ax.axvline(0.0, color=pc.TEXT_2, linewidth=0.8)
+        ax.axvline(0.0, color=pc.C_NEUTRAL, linewidth=0.8)
         ax.set_yticks(
             range(len(pairs)),
             [textwrap.fill(s.isolates, LABEL_WIDTH) for s, _ in pairs],
@@ -444,11 +455,17 @@ def plot_comparisons(
     legend_below(
         fig,
         [
-            (Line2D([], [], color=pc.C_GPU, marker="o"), "a Metal run compared"),
-            (Line2D([], [], color=pc.C_CPU, marker="o"), "two CPU runs compared"),
             (
-                Line2D([], [], color=pc.GRID, linewidth=8),
-                "floor: starts nudged by float32 roundoff",
+                Line2D([], [], color=pc.C_GPU, marker=COMPARED_MARKERS[True]),
+                "a Metal run compared",
+            ),
+            (
+                Line2D([], [], color=pc.C_CPU, marker=COMPARED_MARKERS[False]),
+                "two CPU runs compared",
+            ),
+            (
+                Line2D([], [], color=pc.C_NEUTRAL, alpha=FLOOR_ALPHA, linewidth=8),
+                "floor: starts nudged by FP32 roundoff",
             ),
         ],
     )
@@ -487,20 +504,29 @@ def plot_field_error(
         )
         if not scan or benchmark in drawn:
             continue
-        linestyle = pc.LINESTYLES[len(drawn) % len(pc.LINESTYLES)]
+        linestyle = BENCHMARK_LINESTYLES[len(drawn) % len(BENCHMARK_LINESTYLES)]
         drawn.add(benchmark)
         x = [r.spec.resolution for r in scan]
         resolutions.update(x)
         errs = [r.field_error["vs_radial_interpolant"] for r in scan if r.field_error]
-        for values, color in (
-            ([e["max"][0] for e in errs], pc.C_GPU),
-            ([max(e["max"][GRADIENT_COLUMNS]) for e in errs], pc.C_REFERENCE),
+        for values, color, marker in (
+            ([e["max"][0] for e in errs], pc.C_GPU, FIELD_MARKERS["B"]),
+            (
+                [max(e["max"][GRADIENT_COLUMNS]) for e in errs],
+                pc.C_REFERENCE,
+                FIELD_MARKERS["gradient"],
+            ),
         ):
             ax.plot(
-                x, values, color=color, linestyle=linestyle, marker="s", alpha=pc.ALPHA
+                x,
+                values,
+                color=color,
+                linestyle=linestyle,
+                marker=marker,
+                alpha=pc.ALPHA,
             )
         entries.append(
-            (Line2D([], [], color=pc.TEXT_2, linestyle=linestyle), benchmark)
+            (Line2D([], [], color=pc.C_NEUTRAL, linestyle=linestyle), benchmark)
         )
     ax.set_xscale("log", base=2)
     ax.set_xticks(sorted(resolutions), [str(n) for n in sorted(resolutions)])
@@ -511,9 +537,20 @@ def plot_field_error(
     legend_below(
         fig,
         [
-            (Line2D([], [], color=pc.C_GPU, marker="s"), "|B|"),
             (
-                Line2D([], [], color=pc.C_REFERENCE, marker="s"),
+                Line2D(
+                    [], [], color=pc.C_GPU, marker=FIELD_MARKERS["B"], linestyle="none"
+                ),
+                "|B|",
+            ),
+            (
+                Line2D(
+                    [],
+                    [],
+                    color=pc.C_REFERENCE,
+                    marker=FIELD_MARKERS["gradient"],
+                    linestyle="none",
+                ),
                 "∇|B| (worst component)",
             ),
             *entries,
@@ -523,8 +560,15 @@ def plot_field_error(
 
 
 def legend_below(fig: Figure, entries: list[tuple[Line2D, str]]) -> None:
-    """The figure's legend, below its axes."""
+    """The figure's legend, below its axes.
+
+    Raises
+    ------
+    ValueError
+        If two entries differ only in colour (pc.check_distinct_without_colour).
+    """
     handles, labels = zip(*entries, strict=True)
+    pc.check_distinct_without_colour(list(handles), list(labels))
     fig.legend(
         handles,
         labels,
