@@ -105,6 +105,7 @@ struct TraceParams {
     int coll_n_species;
     uint32_t coll_seed[2];
     int block_offset;  // trace kernel: the first block of this dispatch's group
+    int nsaves;        // trace kernel: save times of a saved trajectory, 0 if none
 };
 
 // The interpolants of a trace's table; must match n_table_interpolants in
@@ -123,6 +124,16 @@ const vector<float> NO_WAVES = {0.0f};
 // The background buffer of a collisional trace (pack_backgrounds); a
 // collisionless one binds this stand-in.
 const vector<float> NO_COLLISIONS = {0.0f};
+
+// A trajectory the trace kernel saves as it goes (save_row in
+// metal_kernel.metal): the save times, rounded up to floats as tmax is, and
+// where to copy the rows and each particle's count of them, (nparticles,
+// times.size(), 7) and (nparticles,), owned by the caller.
+struct SaveRequest {
+    vector<float> times;
+    float* rows;
+    int32_t* nrows;
+};
 
 [[noreturn]] void throw_no_fp64(const char* name) {
     throw std::runtime_error(
@@ -1285,7 +1296,8 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                                   py::array_t<float>& mu_in, int nparticles,
                                   const vector<float>& waves = NO_WAVES,
                                   const vector<float>& coll = NO_COLLISIONS,
-                                  const KickRates& kicks = KickRates()) {
+                                  const KickRates& kicks = KickRates(),
+                                  SaveRequest* save = nullptr) {
     check_particle_arrays(nparticles, init_pos, vtang, tmax, dt_in, mu_in);
     if (nparticles == 0) {
         return {};  // Metal has no zero-length buffers, and nothing to trace
@@ -1357,6 +1369,27 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                                            "the stage-0 derivatives");
         memset(fsal_b.contents, 0, 4*n*sizeof(float));
         memset(left_b.contents, 0, n*sizeof(uint8_t));
+        // saved trajectories: the save times, the rows, and each particle's
+        // next save time and rows written (from 0); a trace that saves none
+        // binds one-element stand-ins the kernel never reads
+        params.nsaves = save != nullptr ? (int)save->times.size() : 0;
+        const size_t n_saved = save != nullptr ? n : 1;
+        const size_t row_floats = n_saved*std::max(params.nsaves, 1)*7;
+        if (row_floats*sizeof(float) > ctx.device.maxBufferLength) {
+            throw std::runtime_error(
+                "the saved trajectories need " + std::to_string(row_floats*sizeof(float)) +
+                " bytes, more than this GPU's maximum buffer size of " +
+                std::to_string(ctx.device.maxBufferLength) +
+                " bytes; trace fewer particles at a time or save less often");
+        }
+        id<MTLBuffer> save_times_b = make_buffer(
+            ctx.device, std::max(params.nsaves, 1)*sizeof(float),
+            save != nullptr ? save->times.data() : NO_WAVES.data(), "the save times");
+        id<MTLBuffer> rows_b = make_buffer(ctx.device, row_floats*sizeof(float), nullptr,
+                                           "the saved trajectories");
+        id<MTLBuffer> save_counts_b = make_buffer(ctx.device, 2*n_saved*sizeof(uint32_t),
+                                                  nullptr, "the save counters");
+        memset(save_counts_b.contents, 0, 2*n_saved*sizeof(uint32_t));
         // collisional traces: the backgrounds, then each particle's Philox
         // draw count (from 0) and speed (from v_total); collisionless ones
         // bind one-element stand-ins the kernel never reads
@@ -1390,7 +1423,7 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         NSArray<id<MTLBuffer>>* trace_buffers =
             @[state_b, quad_b, derivs_b, mu_b, tmax_b, t_b, dt_b, dtmax_b, left_b,
               waves_b, waves_b, coll_b, draws_b, v_tot_b, t_lo_b, rate_b, state_lo_b,
-              slots_b, fsal_b];
+              slots_b, fsal_b, save_times_b, rows_b, save_counts_b];
         id<MTLComputePipelineState> trace = trace_pipeline(ctx, collisional, params.rhs_id);
         const float* t_host = (const float*)t_b.contents;
         const float* dt_host = (const float*)dt_b.contents;
@@ -1537,6 +1570,13 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                     1e3 * longest_s, gpu, wall, wall > 0.0 ? 100.0 * gpu / wall : 0.0);
         }
 
+        if (save != nullptr) {
+            memcpy(save->rows, rows_b.contents, row_floats*sizeof(float));
+            const uint32_t* counts = (const uint32_t*)save_counts_b.contents;
+            for (size_t i = 0; i < n; ++i) {
+                save->nrows[i] = (int32_t)counts[2*i + 1];
+            }
+        }
         const float* state_host = (const float*)state_b.contents;
         const float* mu_host = (const float*)mu_b.contents;
         const float* v_host = (const float*)v_tot_b.contents;
@@ -1822,6 +1862,75 @@ vector<float> cartesian_gpu_tracing<float>(py::array_t<float> quad_pts,
     set_tolerance(params, tol);
     return trace_on_gpu(quad_pts, params, xyz_init, vtang, tmax, dt_in, mu_in,
                         nparticles);
+}
+
+// A trace that saves its trajectory as it goes (SaveRequest): save_times are
+// the times to save at [s], increasing, the last the trace's tmax. Returns
+// (rows, nrows): rows (nparticles, nsaves, 7) float, (t, x1, x2, x3, vpar, dt,
+// mu), of which particle i fills its first nrows[i].
+static py::tuple trace_saved(const char* name, py::array_t<float>& quad_pts,
+                             TraceParams params, py::array_t<float>& init_pos,
+                             py::array_t<float>& vtang, py::array_t<double>& tmax,
+                             py::array_t<double>& save_times, py::array_t<float>& dt_in,
+                             py::array_t<float>& mu_in, int nparticles) {
+    const py::ssize_t nsaves = save_times.size();
+    if (nsaves < 1) {
+        throw std::runtime_error(std::string(name) + ": no save times");
+    }
+    const double* times = array_ptr(save_times);
+    SaveRequest save;
+    save.times.resize(nsaves);
+    for (py::ssize_t k = 0; k < nsaves; ++k) {
+        if (k > 0 && !(times[k] > times[k - 1])) {
+            throw std::runtime_error(std::string(name) +
+                                     ": the save times must increase");
+        }
+        save.times[k] = tmax_as_float(times[k]);
+    }
+    py::array_t<float> rows({(py::ssize_t)nparticles, nsaves, (py::ssize_t)7});
+    py::array_t<int32_t> nrows((py::ssize_t)nparticles);
+    save.rows = rows.mutable_data();
+    save.nrows = nrows.mutable_data();
+    trace_on_gpu(quad_pts, params, init_pos, vtang, tmax, dt_in, mu_in, nparticles,
+                 NO_WAVES, NO_COLLISIONS, KickRates(), &save);
+    return py::make_tuple(rows, nrows);
+}
+
+// boozer_gpu_tracing, saving the trajectory at save_times (trace_saved).
+py::tuple boozer_gpu_saved_tracing(py::array_t<float> quad_pts, py::array_t<double> srange,
+                                   py::array_t<double> trange, py::array_t<double> zrange,
+                                   py::array_t<float> stz_init, double m, double q,
+                                   double vtotal, py::array_t<float> vtang,
+                                   py::array_t<double> tmax, py::array_t<double> save_times,
+                                   double tol, py::array_t<float> dt_in,
+                                   py::array_t<float> mu_in, double psi0, int nparticles,
+                                   bool vacuum) {
+    TraceParams params =
+        make_params(array_ptr(srange), array_ptr(trange), array_ptr(zrange), m, q,
+                    vtotal, nparticles, vacuum ? RHS_BOOZER_VACUUM : RHS_BOOZER);
+    set_flux(params, psi0, q);
+    set_tolerance(params, tol);
+    return trace_saved("boozer_gpu_saved_tracing", quad_pts, params, stz_init, vtang,
+                       tmax, save_times, dt_in, mu_in, nparticles);
+}
+
+// cartesian_gpu_tracing, saving the trajectory at save_times (trace_saved).
+py::tuple cartesian_gpu_saved_tracing(py::array_t<float> quad_pts,
+                                      py::array_t<double> rrange,
+                                      py::array_t<double> phirange,
+                                      py::array_t<double> zrange,
+                                      py::array_t<float> xyz_init, double m, double q,
+                                      double vtotal, py::array_t<float> vtang,
+                                      py::array_t<double> tmax,
+                                      py::array_t<double> save_times, double tol,
+                                      py::array_t<float> dt_in, py::array_t<float> mu_in,
+                                      int nparticles) {
+    TraceParams params =
+        make_params(array_ptr(rrange), array_ptr(phirange), array_ptr(zrange), m, q,
+                    vtotal, nparticles, RHS_CARTESIAN_VACUUM);
+    set_tolerance(params, tol);
+    return trace_saved("cartesian_gpu_saved_tracing", quad_pts, params, xyz_init, vtang,
+                       tmax, save_times, dt_in, mu_in, nparticles);
 }
 
 template <>

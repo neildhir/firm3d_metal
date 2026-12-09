@@ -1172,6 +1172,44 @@ void init_tracing(py::module_ &m){
         py::arg("rng_seed")=(unsigned long long)0
     );
 
+    m.def("boozer_gpu_saved_tracing", &boozer_gpu_saved_tracing,
+        py::arg("quad_pts").noconvert(),
+        py::arg("srange"),
+        py::arg("trange"),
+        py::arg("zrange"),
+        py::arg("stz_init").noconvert(),
+        py::arg("m"),
+        py::arg("q"),
+        py::arg("vtotal"),
+        py::arg("vtang").noconvert(),
+        py::arg("tmax"),
+        py::arg("save_times"),
+        py::arg("tol"),
+        py::arg("dt_in").noconvert(),
+        py::arg("mu_in").noconvert(),
+        py::arg("psi0"),
+        py::arg("nparticles"),
+        py::arg("vacuum") = false
+        );
+
+    m.def("cartesian_gpu_saved_tracing", &cartesian_gpu_saved_tracing,
+        py::arg("quad_pts").noconvert(),
+        py::arg("rrange"),
+        py::arg("phirange"),
+        py::arg("zrange"),
+        py::arg("xyz_init").noconvert(),
+        py::arg("m"),
+        py::arg("q"),
+        py::arg("vtotal"),
+        py::arg("vtang").noconvert(),
+        py::arg("tmax"),
+        py::arg("save_times"),
+        py::arg("tol"),
+        py::arg("dt_in").noconvert(),
+        py::arg("mu_in").noconvert(),
+        py::arg("nparticles")
+        );
+
     m.attr("gpu_backend") = "metal";
     m.attr("metal_sources_sha256") = metal_sources_sha256();
 #endif

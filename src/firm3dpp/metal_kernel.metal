@@ -82,6 +82,8 @@ struct TraceParams {
     // the trace kernel's first block when the host dispatches the blocks in
     // groups (each dispatch's threadgroups then count from 0); 0 otherwise
     int block_offset;
+    // saved trajectories: the number of save times, 0 when none are saved
+    int nsaves;
 };
 
 // position weights for Dormand-Prince 5 timesteps
@@ -1573,6 +1575,58 @@ kernel void setup_boozer(device const float* state_g [[buffer(0)]],
 // holding SIMD lanes; a particle's trajectory depends on nothing of its
 // slot's. Its first-same-as-last derivative therefore moves with it, through
 // fsal_g, laid out as state_g; derivs_g is scratch of the slots.
+// Saved trajectories, written in the trace itself rather than by relaunching
+// it once per save time (the CUDA path, _save_trajectories): after each step,
+// a particle whose accepted step reached its next save time records a row
+// (t, x1, x2, x3, vpar, dt, mu) at that step boundary, the first at or after
+// the save time, and passes every save time the step covered, so a step across
+// several gets one row. A particle that left the plasma on the step records
+// its state there, its last row, whether or not the step reached a save time.
+// The integration is untouched: the last row is the trace's final state.
+// rows_g holds P.nsaves rows per particle; each crossing step passes at least
+// one save time and the loss ends the trace, so a particle never fills more.
+inline void save_row(device const float* save_times,
+                     device float* rows_g,
+                     threadgroup uint* next_save,
+                     threadgroup uint* nrows,
+                     threadgroup const bool* is_active,
+                     threadgroup const bool* has_left,
+                     threadgroup const float* t,
+                     threadgroup const float* state,
+                     threadgroup const float* dt,
+                     threadgroup const float* mu,
+                     uint particle,
+                     constant TraceParams& P,
+                     uint tid) {
+    const int p = tid % PARTICLES_PER_BLOCK;
+    const int state_id = tid / PARTICLES_PER_BLOCK;
+    const uint nsaves = (uint)P.nsaves;
+    uint k = next_save[p];
+    // a particle active at the step's start that left on it, or whose clock
+    // reached its next save time (an inactive one has passed its last)
+    const bool write = is_active[p] &&
+                       (has_left[p] || (k < nsaves && t[p] >= save_times[k]));
+    if (write) {
+        device float* row = rows_g + ((size_t)particle*nsaves + nrows[p])*7;
+        row[1 + state_id] = state[state_id*PARTICLES_PER_BLOCK + p];
+        if (state_id == 0) {
+            row[0] = t[p];
+            row[5] = dt[p];
+            row[6] = mu[p];
+        }
+    }
+    // every thread has read nrows before one thread per particle moves it on;
+    // the next step's barriers order these writes before their next reads
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (write && state_id == 0) {
+        nrows[p] += 1;
+        while (k < nsaves && t[p] >= save_times[k]) {
+            ++k;
+        }
+        next_save[p] = k;
+    }
+}
+
 kernel void trace_boozer(device float* state_g [[buffer(0)]],
                          device const float* quadpts_arr [[buffer(1)]],
                          device float* derivs_g [[buffer(2)]],
@@ -1592,6 +1646,9 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
                          device float* state_lo_g [[buffer(16)]],
                          device const uint* slots_g [[buffer(17)]],
                          device float* fsal_g [[buffer(18)]],
+                         device const float* save_times [[buffer(19)]],
+                         device float* rows_g [[buffer(20)]],
+                         device uint* save_counts_g [[buffer(21)]],
                          uint tid [[thread_index_in_threadgroup]],
                          uint group_bid [[threadgroup_position_in_grid]]) {
     // the block among all the trace's, whichever group of them this dispatch
@@ -1623,6 +1680,9 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
     threadgroup uint rng_draws[PARTICLES_PER_BLOCK];
     threadgroup float v_tot[PARTICLES_PER_BLOCK];
     threadgroup float2 coll_rate[PARTICLES_PER_BLOCK];
+    // saved trajectories: each particle's next save time and rows written
+    threadgroup uint next_save[PARTICLES_PER_BLOCK];
+    threadgroup uint nrows[PARTICLES_PER_BLOCK];
 
     device float* block_derivs = derivs_g + bid*PARTICLES_PER_BLOCK*7*N_DERIV_OUTPUTS;
 
@@ -1644,6 +1704,10 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
         symmetry_exploited[tid] = false;
         for (int i = 0; i < 4; ++i) {
             block_derivs[i*PARTICLES_PER_BLOCK + tid] = fsal_g[4*idx + i];
+        }
+        if (P.nsaves > 0) {
+            next_save[tid] = save_counts_g[2*idx];
+            nrows[tid] = save_counts_g[2*idx + 1];
         }
         if (collisional) {
             rng_draws[tid] = rng_draws_g[idx];
@@ -1707,6 +1771,10 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
         // orders adjust_time's reads of derivs, and its first-same-as-last
         // copy, before the next step's writes by other threads
         threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+        if (P.nsaves > 0) {
+            save_row(save_times, rows_g, next_save, nrows, is_active, has_left, block_t,
+                     state, block_dt, block_mu, particle, P, tid);
+        }
     }
 
     if (lo_valid) {
@@ -1723,6 +1791,10 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
         }
         dt_g[idx] = block_dt[tid];
         has_left_g[idx] = has_left[tid] ? 1 : 0;
+        if (P.nsaves > 0) {
+            save_counts_g[2*idx] = next_save[tid];
+            save_counts_g[2*idx + 1] = nrows[tid];
+        }
         if (collisional) {
             mu_g[idx] = block_mu[tid];
             rng_draws_g[idx] = rng_draws[tid];

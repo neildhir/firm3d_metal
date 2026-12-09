@@ -21,7 +21,12 @@ from firm3d.catapult.field import (
 from firm3d.catapult.utils import boozer_interpolant
 from firm3d.catapult.tracing import (
     _launch_boozer,
+    _launch_cartesian,
+    _save_times,
+    _to_boozer,
+    _to_pseudo_cartesian,
     save_trajectories_boozer_gpu,
+    save_trajectories_cartesian_gpu,
     trace_particles_boozer_gpu,
     trace_particles_boozer_perturbed_gpu,
     trace_particles_cartesian_gpu,
@@ -1183,20 +1188,25 @@ class TestMetalDispatchChunking(unittest.TestCase):
 @unittest.skipUnless(HAS_METAL, "Metal backend not available")
 class TestMetalDispatchCarry(unittest.TestCase):
     """
-    Trajectory saving launches a trace once per save interval; a launch of the
-    workload last traced starts at the dispatch size its GPU time per step
-    implies, instead of ramping up from 8 steps again. A launch of more
-    particles, or of another workload, ramps up afresh. Results stay bitwise
-    those of any other split into dispatches.
+    The chunked trajectory-saving loop (_save_trajectories, CUDA's way of
+    saving; Metal's kernel saves in one launch) launches a trace once per
+    save interval; a launch of the workload last traced starts at the
+    dispatch size its GPU time per step implies, instead of ramping up from 8
+    steps again. A launch of more particles, or of another workload, ramps
+    up afresh. Results stay bitwise those of any other split into dispatches.
     """
 
     # three saves of 4 launches each: 8 particles; then 13 (more than were
     # measured); then 13 at another tolerance (another workload)
     SCRIPT = FRESH_TRACE_SETUP + (
-        "from firm3d.catapult.tracing import save_trajectories_boozer_gpu\n"
+        "from firm3d.catapult import tracing as tr\n"
         "def save(n, tol):\n"
-        "    return save_trajectories_boozer_gpu(cfield, stz[:n], vpar[:n], 4e-6, "
-        "1e-6, m, q, v, tol)\n"
+        "    def chunk(x, vp, local_tmax, dt, mu):\n"
+        "        return tr._launch_boozer("
+        "cfield, x, vp, local_tmax, dt, mu, m, q, v, tol)\n"
+        "    inits = tr._to_pseudo_cartesian(stz[:n], np.float32)\n"
+        "    return tr._save_trajectories(chunk, inits, vpar[:n].astype(np.float32), "
+        "4e-6, 1e-6, None, None, tr._left_boozer)\n"
         "rows = save(8, 1e-8) + save(13, 1e-8) + save(13, 1e-9)\n"
         "np.save(sys.argv[1], np.concatenate(rows))\n"
     )
@@ -1679,3 +1689,154 @@ class TestMetalEnvKnobs(unittest.TestCase):
 
     def test_enabled_value_prints(self):
         self.assertGreater(self.profile_lines("1"), 0)
+
+
+def save_time_as_float(t: float) -> np.float32:
+    """
+    A save time as the Metal kernel compares times with it: the smallest
+    float at or above it, as for tmax (compared in double, since numpy
+    compares a float32 with a Python float in float32).
+    """
+    f = np.float32(t)
+    return f if float(f) >= t else np.nextafter(f, np.float32(np.inf))
+
+
+def row_for(rows: np.ndarray, save_time: float) -> np.ndarray:
+    """
+    The row of a saved trajectory that stands for a save time: the first at
+    or after it, or the last row (a loss) if the trajectory ends before it.
+    """
+    j = int(np.searchsorted(rows[:, 0], save_time_as_float(save_time), side="left"))
+    return rows[min(j, len(rows) - 1)]
+
+
+@unittest.skipUnless(HAS_METAL, "Metal backend not available")
+class TestMetalInKernelSaving(unittest.TestCase):
+    """
+    On Metal the trace kernel saves trajectories itself, in one launch,
+    rather than being relaunched once per save time. Saving writes rows and
+    leaves the integration alone, and a trace split across dispatches is
+    bitwise the unsplit one, so the row standing for a save time must be
+    bitwise a single launch's final state at that tmax, for surviving and
+    lost particles alike.
+    """
+
+    N = 96
+    TMAX = 3e-5  # [s]
+    DT_SAVE = 1e-6  # [s]: 30 save times
+    VELOCITY = float(np.sqrt(2 * ENERGY / MASS))
+
+    @classmethod
+    def setUpClass(cls):
+        _, field, _ = get_field(
+            "examples/inputs/boozmn_aten_rescaled_low_res.nc", 15, True
+        )
+        cls.cfield = CatapultBoozerField(field, 15, 15, 15, precision="single")
+        rng = np.random.default_rng(5)
+        # near the edge, so that some are lost within TMAX
+        cls.stz = np.column_stack(
+            (
+                rng.uniform(0.85, 0.99, cls.N),
+                rng.uniform(0, 2 * np.pi, cls.N),
+                rng.uniform(0, 2 * np.pi, cls.N),
+            )
+        )
+        cls.vpar = rng.uniform(-cls.VELOCITY, cls.VELOCITY, cls.N)
+        cls.saved = save_trajectories_boozer_gpu(
+            cls.cfield,
+            cls.stz,
+            cls.vpar,
+            cls.TMAX,
+            cls.DT_SAVE,
+            MASS,
+            CHARGE,
+            cls.VELOCITY,
+            1e-8,
+        )
+
+    def boozer_launch(self, tmax: float) -> np.ndarray:
+        """(N, 7) final rows of one launch to tmax, as the saved rows are laid out."""
+        out = _launch_boozer(
+            self.cfield,
+            _to_pseudo_cartesian(self.stz, np.float32),
+            self.vpar.astype(np.float32),
+            np.full(self.N, tmax),
+            np.full(self.N, -1.0, np.float32),
+            np.full(self.N, -1.0, np.float32),
+            MASS,
+            CHARGE,
+            self.VELOCITY,
+            1e-8,
+        )
+        return _to_boozer(out)
+
+    def test_rows_are_single_launches_to_their_save_times(self):
+        lost = [rows[-1, 0] < self.TMAX for rows in self.saved]
+        self.assertTrue(0 < sum(lost) < self.N, "need lost and surviving particles")
+        times = _save_times(self.TMAX, self.DT_SAVE)
+        for k in (0, 9, len(times) - 1):
+            ref = self.boozer_launch(times[k])
+            for i, rows in enumerate(self.saved):
+                np.testing.assert_array_equal(
+                    row_for(rows, times[k]), ref[i], f"particle {i}, save time {k}"
+                )
+
+    def test_one_row_per_step_across_save_times(self):
+        times = np.array(
+            [save_time_as_float(t) for t in _save_times(self.TMAX, self.DT_SAVE)]
+        )
+        for i, rows in enumerate(self.saved):
+            t = rows[:, 0]
+            self.assertTrue(
+                np.all(np.diff(t) > 0), f"particle {i}: times not increasing"
+            )
+            # save times passed by each row; every row but a loss passes one
+            passed = np.searchsorted(times, t, side="right")
+            crossing = np.diff(np.concatenate(([0], passed))) > 0
+            lost = t[-1] < self.TMAX
+            self.assertTrue(
+                np.all(crossing[:-1]), f"particle {i}: a row passed no save time"
+            )
+            if not lost:
+                self.assertTrue(crossing[-1], f"particle {i}")
+                self.assertEqual(passed[-1], len(times), f"particle {i}: stopped short")
+
+    def test_a_lost_particle_ends_where_it_left(self):
+        for i, rows in enumerate(self.saved):
+            if rows[-1, 0] < self.TMAX:
+                self.assertGreaterEqual(rows[-1, 1], 1.0, f"particle {i}")
+                self.assertTrue(
+                    np.all(rows[:-1, 1] < 1.0), f"particle {i}: row after loss"
+                )
+
+    def test_cartesian_rows_are_single_launches(self):
+        # the analytic toroidal field, in which every particle drifts out
+        cart = TestMetalTracingCartesianVacuum()
+        cart.setUp()
+        _, cfield = cart.field(0.0, cart.CELLS_TOROIDAL)
+        xyz = rphiz_to_xyz(cart.points(self.N, 0.5, 1.2))
+        vpar = cart.rng.uniform(-0.9, 0.9, self.N) * self.VELOCITY
+        tmax, dt_save = 4e-5, 1e-6
+        saved = save_trajectories_cartesian_gpu(
+            cfield, xyz, vpar, tmax, dt_save, MASS, CHARGE, self.VELOCITY, 1e-8
+        )
+        lost = [rows[-1, 0] < tmax for rows in saved]
+        self.assertTrue(0 < sum(lost) < self.N, "need lost and surviving particles")
+        times = _save_times(tmax, dt_save)
+        for k in (4, len(times) - 1):
+            ref = _launch_cartesian(
+                cfield,
+                xyz,
+                vpar,
+                np.full(self.N, times[k]),
+                np.full(self.N, -1.0),
+                np.full(self.N, -1.0),
+                MASS,
+                CHARGE,
+                self.VELOCITY,
+                1e-8,
+            )
+            for i, rows in enumerate(saved):
+                np.testing.assert_array_equal(
+                    row_for(rows, times[k]), ref[i], f"particle {i}, save time {k}"
+                )

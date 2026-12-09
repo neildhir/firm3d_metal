@@ -47,7 +47,17 @@ def _check_finite_scalar(name, value):
 
 
 def _launch_boozer(
-    cfield, x_inits, parallel_speeds, tmax, dt, mu, mass, charge, vtotal, tol
+    cfield,
+    x_inits,
+    parallel_speeds,
+    tmax,
+    dt,
+    mu,
+    mass,
+    charge,
+    vtotal,
+    tol,
+    save_times=None,
 ):
     """
     One CATAPULT launch in a CatapultBoozerField or a
@@ -56,7 +66,9 @@ def _launch_boozer(
     field's dtype, which the bindings require, and the arguments are checked
     before a binding is looked up, so that a malformed call fails the same way
     with or without the GPU bindings. Returns the (nparticles, 7) array
-    (t, x1, x2, zeta, vpar, dt, mu) in that dtype.
+    (t, x1, x2, zeta, vpar, dt, mu) in that dtype; with save_times (Metal and
+    an equilibrium field only), the trajectories the kernel saved at those
+    times instead (_saved_rows).
     """
     dtype = cfield.dtype
     x_inits = np.ascontiguousarray(x_inits, dtype=dtype)
@@ -114,16 +126,32 @@ def _launch_boozer(
         )
     else:
         kwargs["vacuum"] = cfield.vacuum
+        if save_times is not None:
+            return _saved_rows(
+                firm3dpp.boozer_gpu_saved_tracing(save_times=save_times, **kwargs)
+            )
         trace = firm3dpp.boozer_gpu_tracing
     return np.asarray(trace(**kwargs), dtype=dtype).reshape(nparticles, 7)
 
 
 def _launch_cartesian(
-    cfield, xyz_inits, parallel_speeds, tmax, dt, mu, mass, charge, vtotal, tol
+    cfield,
+    xyz_inits,
+    parallel_speeds,
+    tmax,
+    dt,
+    mu,
+    mass,
+    charge,
+    vtotal,
+    tol,
+    save_times=None,
 ):
     """
     One CATAPULT launch in a CatapultCartesianField. Returns the
-    (nparticles, 7) array (t, x, y, z, vpar, dt, mu) in the field's dtype.
+    (nparticles, 7) array (t, x, y, z, vpar, dt, mu) in the field's dtype;
+    with save_times (Metal only), the trajectories the kernel saved at those
+    times instead (_saved_rows).
     """
     if getattr(cfield, "has_flux_label", False):
         raise ValueError(
@@ -153,23 +181,50 @@ def _launch_cartesian(
     # parallel speed, where |vpar| > vtotal would make it negative
     if np.any(mu < 0):
         _validate_parallel_speeds(parallel_speeds, vtotal)
-    out = firm3dpp.cartesian_gpu_tracing(
-        quad_pts=cfield.quad_pts,
-        rrange=cfield.rrange,
-        phirange=cfield.phirange,
-        zrange=cfield.zrange,
-        xyz_init=xyz_inits,
-        m=mass,
-        q=charge,
-        vtotal=vtotal,
-        vtang=parallel_speeds,
-        tmax=tmax,
-        tol=tol,
-        dt_in=dt,
-        mu_in=mu,
-        nparticles=nparticles,
-    )
+    kwargs = {
+        "quad_pts": cfield.quad_pts,
+        "rrange": cfield.rrange,
+        "phirange": cfield.phirange,
+        "zrange": cfield.zrange,
+        "xyz_init": xyz_inits,
+        "m": mass,
+        "q": charge,
+        "vtotal": vtotal,
+        "vtang": parallel_speeds,
+        "tmax": tmax,
+        "tol": tol,
+        "dt_in": dt,
+        "mu_in": mu,
+        "nparticles": nparticles,
+    }
+    if save_times is not None:
+        return _saved_rows(
+            firm3dpp.cartesian_gpu_saved_tracing(save_times=save_times, **kwargs)
+        )
+    out = firm3dpp.cartesian_gpu_tracing(**kwargs)
     return np.asarray(out, dtype=dtype).reshape(nparticles, 7)
+
+
+def _saved_rows(result):
+    """
+    Each particle's trajectory from a saved-tracing binding's (rows, nrows):
+    rows (nparticles, nsaves, 7), of which particle i filled the first
+    nrows[i], as views of rows.
+    """
+    rows, nrows = result
+    return [rows[i, :n] for i, n in enumerate(nrows)]
+
+
+def _save_times(tmax, dt_save):
+    """
+    The times trajectory saving records the state at [s]: each multiple of
+    dt_save before tmax, then tmax, as a (nsaves,) float64 array. Both ways of
+    saving use them, the chunked loop (_save_trajectories) as its chunks' ends.
+    """
+    # ceil of the ratio, but tolerant of float rounding in an exact multiple
+    # (1e-3 / 1e-6 evaluates to 1000.0000000000001, which must give 1000 saves)
+    nsaves = max(int(np.ceil((tmax / dt_save) * (1 - 1e-12))), 1)
+    return np.minimum((np.arange(nsaves) + 1) * dt_save, tmax)
 
 
 def _per_particle(value, nparticles, dtype, default):
@@ -225,6 +280,30 @@ def _collision_columns(result):
     return np.column_stack((result[:, :5], result[:, 7], result[:, 5]))
 
 
+def _saved_in_kernel(trace_chunk, inits, parallel_speeds, tmax, dt_save, dt, mu):
+    """
+    The trajectories _save_trajectories records, saved by the Metal kernel in
+    one launch instead of one per save time: at the same save times
+    (_save_times), the row of each the first step boundary at or after it,
+    one row for a step across several, and a lost particle's last row its
+    state where the kernel found it lost (save_row in metal_kernel.metal). The
+    integration runs uninterrupted, so the last row is a single launch's final
+    state; it differs from the chunked loop's at roundoff, which restarts the
+    clock and the state's compensated sums at every save time.
+    trace_chunk is as for _save_trajectories, with save_times passed on.
+    """
+    nparticles = inits.shape[0]
+    dtype = inits.dtype
+    return trace_chunk(
+        inits,
+        parallel_speeds,
+        np.full(nparticles, tmax),
+        _per_particle(dt, nparticles, dtype, -1.0),
+        _per_particle(mu, nparticles, dtype, -1.0),
+        save_times=_save_times(tmax, dt_save),
+    )
+
+
 def _save_trajectories(
     trace_chunk, inits, parallel_speeds, tmax, dt_save, dt=None, mu=None, left=None
 ):
@@ -262,13 +341,9 @@ def _save_trajectories(
     dt = _per_particle(dt, nparticles, dtype, -1.0)
     mu = _per_particle(mu, nparticles, dtype, -1.0)
 
-    # ceil of the ratio, but tolerant of float rounding in an exact multiple
-    # (1e-3 / 1e-6 evaluates to 1000.0000000000001, which must give 1000 chunks)
-    nsteps = max(int(np.ceil((tmax / dt_save) * (1 - 1e-12))), 1)
-    for step in range(nsteps):
+    for chunk_end in _save_times(tmax, dt_save):
         # each particle advances to the end of this chunk; the tracer starts
         # every call at t=0, so pass the remaining time for this chunk
-        chunk_end = min((step + 1) * dt_save, tmax)
         local_tmax = np.maximum(chunk_end - current_time, 0.0)
 
         step_data = trace_chunk(inits, parallel_speeds, local_tmax, dt, mu)
@@ -325,8 +400,13 @@ def save_trajectories_boozer_gpu(
     record the state, and dt and mu, the step and the magnetic moment to
     start from, which continue a run that an earlier call stopped.
 
-    Equilibrium fields only: the kernel restarts time at each chunk, which a
-    wave's phase cannot follow, so a CatapultPerturbedBoozerField is refused.
+    On Metal the kernel saves the rows as it traces, in one launch; on CUDA
+    the trace is launched once per save time, each launch continuing the
+    last (_save_trajectories). The rows follow the same rule either way.
+
+    Equilibrium fields only: CUDA's launches restart time at each save time,
+    which a wave's phase cannot follow, so a CatapultPerturbedBoozerField is
+    refused.
 
     Returns:
         A list with one entry per particle: an array of shape (nsaved, 7)
@@ -351,7 +431,7 @@ def save_trajectories_boozer_gpu(
     inits = _to_pseudo_cartesian(stz_inits, dtype)
     parallel_speeds = np.ascontiguousarray(parallel_speeds, dtype=dtype)
 
-    def trace_chunk(inits, parallel_speeds, local_tmax, dt, mu):
+    def trace_chunk(inits, parallel_speeds, local_tmax, dt, mu, save_times=None):
         return _launch_boozer(
             field,
             inits,
@@ -363,11 +443,17 @@ def save_trajectories_boozer_gpu(
             charge,
             vtotal,
             tol,
+            save_times,
         )
 
-    trajectories = _save_trajectories(
-        trace_chunk, inits, parallel_speeds, tmax, dt_save, dt, mu, _left_boozer
-    )
+    if on_metal():  # one launch, the kernel saving as it goes
+        trajectories = _saved_in_kernel(
+            trace_chunk, inits, parallel_speeds, tmax, dt_save, dt, mu
+        )
+    else:
+        trajectories = _save_trajectories(
+            trace_chunk, inits, parallel_speeds, tmax, dt_save, dt, mu, _left_boozer
+        )
     return [_to_boozer(traj) for traj in trajectories]
 
 
@@ -392,7 +478,9 @@ def save_trajectories_cartesian_gpu(
     the kernel's own rows rather than the CPU tracers' format. Arguments are
     as for trace_particles_cartesian_gpu, plus dt_save, the interval at which
     to record the state, and dt and mu, the step and the magnetic moment to
-    start from, which continue a run that an earlier call stopped.
+    start from, which continue a run that an earlier call stopped. As for
+    save_trajectories_boozer_gpu, Metal saves in one launch and CUDA in one
+    launch per save time.
 
     Returns:
         A list with one entry per particle: an array of shape (nsaved, 7)
@@ -411,7 +499,7 @@ def save_trajectories_cartesian_gpu(
     inits = np.ascontiguousarray(xyz_inits, dtype=dtype)
     parallel_speeds = np.ascontiguousarray(parallel_speeds, dtype=dtype)
 
-    def trace_chunk(inits, parallel_speeds, local_tmax, dt, mu):
+    def trace_chunk(inits, parallel_speeds, local_tmax, dt, mu, save_times=None):
         return _launch_cartesian(
             field,
             inits,
@@ -423,8 +511,13 @@ def save_trajectories_cartesian_gpu(
             charge,
             vtotal,
             tol,
+            save_times,
         )
 
+    if on_metal():  # one launch, the kernel saving as it goes
+        return _saved_in_kernel(
+            trace_chunk, inits, parallel_speeds, tmax, dt_save, dt, mu
+        )
     # no left: the kernel's loss test reads the interpolated distance to the
     # boundary, which it does not return, so a particle lost on the step that
     # ends a chunk is launched once more and gets one row after its loss

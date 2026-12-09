@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from firm3d.catapult.tracing import _left_boozer, _save_trajectories
+from firm3d.catapult.tracing import _left_boozer, _save_times, _save_trajectories
 
 DT_SAVE = 1e-6
 # 2000 save intervals: a loss-detection tolerance relative to the absolute
@@ -130,6 +130,23 @@ class LossOnTheLastStepOfAChunkTests(unittest.TestCase):
         self.assertEqual(self.rows_after_loss(trajectories), [0] * STEPPED_LOSSES.size)
         for i, loss in enumerate(STEPPED_LOSSES):
             self.assertGreaterEqual(trajectories[i][-1, 0], loss)
+
+
+class SaveTimesTests(unittest.TestCase):
+    """The save times both ways of saving share (_save_times)."""
+
+    def test_an_exact_multiple_saves_at_each_multiple(self) -> None:
+        # 1e-3 / 1e-6 evaluates to 1000.0000000000001: still 1000 saves
+        times = _save_times(1e-3, 1e-6)
+        self.assertEqual(len(times), 1000)
+        self.assertEqual(times[-1], 1e-3)
+        np.testing.assert_array_equal(times[:3], [1e-6, 2e-6, 3e-6])
+
+    def test_a_remainder_ends_on_tmax(self) -> None:
+        np.testing.assert_array_equal(_save_times(2.5e-6, 1e-6), [1e-6, 2e-6, 2.5e-6])
+
+    def test_tmax_below_dt_save_saves_once(self) -> None:
+        np.testing.assert_array_equal(_save_times(5e-7, 1e-6), [5e-7])
 
 
 class LeftBoozerTests(unittest.TestCase):

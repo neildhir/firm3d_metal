@@ -319,6 +319,16 @@ vector<double> cartesian_collision_gpu_tracing(py::array_t<float> quad_pts, py::
         py::array_t<double> phirange, py::array_t<double> zrange, py::array_t<double> xyz_init, double m, double q, double vtotal, py::array_t<double> vtang,
         py::array_t<double> tmax, double tol, py::array_t<double> dt_in, int nparticles,
         const vector<ThermalBackground>& backgrounds, unsigned long long rng_seed=0);
+// Collisionless tracing on Metal that saves each particle's trajectory at
+// save_times as it goes: returns (rows, nrows), as trace_saved in
+// metal_wrapper.mm describes.
+py::tuple boozer_gpu_saved_tracing(py::array_t<float> quad_pts, py::array_t<double> srange,
+        py::array_t<double> trange, py::array_t<double> zrange, py::array_t<float> stz_init, double m, double q, double vtotal, py::array_t<float> vtang,
+        py::array_t<double> tmax, py::array_t<double> save_times, double tol, py::array_t<float> dt_in, py::array_t<float> mu_in, double psi0, int nparticles,
+        bool vacuum=false);
+py::tuple cartesian_gpu_saved_tracing(py::array_t<float> quad_pts, py::array_t<double> rrange,
+        py::array_t<double> phirange, py::array_t<double> zrange, py::array_t<float> xyz_init, double m, double q, double vtotal, py::array_t<float> vtang,
+        py::array_t<double> tmax, py::array_t<double> save_times, double tol, py::array_t<float> dt_in, py::array_t<float> mu_in, int nparticles);
 // The Metal collision kernels' building blocks, for the tests.
 py::tuple test_gpu_collisions(int mode, py::array_t<float> in_f, py::array_t<uint32_t> in_u, int n_items,
         const vector<ThermalBackground>& backgrounds, double m, double q, unsigned long long rng_seed);

@@ -497,7 +497,10 @@ Decisions (Neil, 2026-12-07):
 
 - **Compile the RHS choice in (audit O4; the function constant section 9 proposes): done.** Results are
   bitwise identical on every RHS and the collisional path.
-- **In-kernel trajectory saving (F, audit O1): scheduled** as its own piece of work.
+- **In-kernel trajectory saving (F, audit O1): done.** The kernel writes a row when an accepted step
+  reaches a save time, in one launch; upstream-boozer-trajectories' workload saves 3.2× faster at 1,000
+  particles and 3.6× at 5,000 (1.55 s against 5.59 s), at the single-launch floor the audit bounded. Each
+  row is bitwise a single launch to its save time.
 - **One thread per particle (H, audit O2): not now.** A kernel rewrite that gives up the line-for-line
   correspondence with `cuda_kernel.cu`.
 - **Limiting large-table dispatches (audit O3): future work, held until it is measured on a second Apple
