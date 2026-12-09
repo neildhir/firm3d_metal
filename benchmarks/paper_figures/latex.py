@@ -52,7 +52,7 @@ def machines_table(settings: Settings, benches: list[Benchmark]) -> str:
         macos = ", ".join(sorted({r["machine"]["macos"] for r in records}))
         ranks = ", ".join(str(r) for r in sorted({r["mpi_ranks"] for r in records}))
         rows.append(
-            f"{mac.label} & {hw['model_name']} ({hw['model_identifier']}) & "
+            f"{mac.tex} & {hw['model_name']} ({hw['model_identifier']}) & "
             f"{hw['chip']} & {hw['cpu_cores']} ({hw['cpu_performance_cores']}P"
             f"\\,+\\,{hw['cpu_efficiency_cores']}E) & {hw['gpu_cores']} & "
             f"{hw['memory_gb']}\\,GB & {macos} & {ranks} \\\\"
@@ -90,7 +90,7 @@ def suite_table(settings: Settings, benches: list[Benchmark]) -> str:
 
 
 def configuration(b: Benchmark, settings: Settings) -> str:
-    """The configuration the benchmark traces in, as upstream names it.
+    """The configuration the benchmark traces in, as upstream names it, cited.
 
     Raises
     ------
@@ -102,7 +102,7 @@ def configuration(b: Benchmark, settings: Settings) -> str:
     name = Path(path).name
     if name not in settings.equilibria:
         raise ValueError(f"{b.name}: {name} is not under equilibria: in the config")
-    return settings.equilibria[name]
+    return settings.equilibria[name].tex
 
 
 def equations(b: Benchmark) -> str:
@@ -202,7 +202,7 @@ def cuda_100k_row(name: str, mac: Mac, case: dict) -> str:
         )
 
     return (
-        f"{name} & {mac.label} & {cell('n_lost', ',')} & "
+        f"{name} & {mac.tex} & {cell('n_lost', ',')} & "
         f"{fates('CUDA double', 'Metal single')} & "
         f"{fates('CUDA double', 'CUDA single')} & {cell('wall_s', '.0f')} \\\\"
     )
@@ -218,7 +218,7 @@ def macros(
     values = {"fork-commit": str(fork["commit"])[:8]}
     for b in benches:
         for m in b.macs:
-            key = f"{b.name}/{m.mac.label}"
+            key = f"{b.name}/{m.mac.key}"
             values[f"cpuranks/{key}"] = str(m.run.record["mpi_ranks"])
             s = throughput.speedup(b, m)
             if s is not None:
@@ -242,7 +242,7 @@ def macros(
             for label, tag in (("CUDA double", "f64"), ("CUDA single", "f32")):
                 if label in walls:
                     ratio = walls["Metal single"] / walls[label]
-                    values[f"a100-{tag}/{bench}/{mac.label}"] = f"{ratio:.1f}"
+                    values[f"a100-{tag}/{bench}/{mac.key}"] = f"{ratio:.1f}"
     lines = [
         rf"\expandafter\def\csname paperresult@{k}\endcsname{{{v}}}"
         for k, v in sorted(values.items())

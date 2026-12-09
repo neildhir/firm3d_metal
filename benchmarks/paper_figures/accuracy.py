@@ -12,7 +12,7 @@ from paper_figures.settings import Settings
 from tooling.plotting import conservation as cons
 
 HEIGHT_IN = 2.6  # the whole figure [in]
-DRIFT_LABEL = r"median $|\Delta p_\eta| / (q\,|\psi_\mathrm{edge}|)$"
+DRIFT_LABEL = r"Median $|\Delta p_\eta| / (q\,|\psi_\mathrm{edge}|)$"
 LEGS = (("cpu", style.CPU), ("metal", style.METAL))
 
 
@@ -49,11 +49,12 @@ def draw_drift_vs_tolerance(ax: Axes, b: Benchmark, settings: Settings) -> None:
                     [c["drift"]["p50"] for c in cells],
                     marker="o",
                     color=color,
+                    lw=style.WIDTHS[leg],
                     linestyle=ls,
                     alpha=style.ALPHA if res == finest else style.FAINT,
                 )
     ax.invert_xaxis()  # tighter tolerances to the right
-    ax.set_xlabel(rf"solver tolerance (dark: ${finest}^3$ table; faint: coarser)")
+    ax.set_xlabel(rf"Solver tolerance (dark: ${finest}^3$ table; faint: coarser)")
     ax.set_ylabel(DRIFT_LABEL)
 
 
@@ -72,8 +73,9 @@ def draw_work_precision(ax: Axes, b: Benchmark, settings: Settings) -> None:
                 front_d,
                 marker="o",
                 color=color,
+                lw=style.WIDTHS[leg],
                 linestyle=ls,
                 alpha=style.ALPHA,
             )
-    ax.set_xlabel(r"tracing wall time [s]")
+    ax.set_xlabel(r"Tracing wall time [s]")
     ax.set_ylabel(DRIFT_LABEL)

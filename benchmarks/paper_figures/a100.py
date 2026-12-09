@@ -67,7 +67,7 @@ def a100(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     ax.set_ylim(len(names) - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel(r"tracing wall time, 100{,}000 particles [s]")
+    ax.set_xlabel(r"Tracing wall time, 100{,}000 particles [s]")
     handles = [
         Patch(facecolor=style.METAL, edgecolor=style.METAL, label=m)
         for m in metal_labels

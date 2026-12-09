@@ -8,12 +8,13 @@ layout:
   font_size_pt: 8 # figure text [pt]; the paper's body text is 10 pt
   usetex: true # typeset figure text with LaTeX (needs a TeX installation)
 
-# Each Mac whose runs a figure may show: its run tag and hardware
-# (tooling.machine.hardware_key) and the name the figures and the machines
-# table give it. Two people's identical Macs are two Macs. A run from a Mac
-# not listed here stops the figures, so that every Mac is named on purpose.
+# Each Mac whose runs a figure may show: its number in the paper's machines
+# table (shown as M_1, M_2, ... in sans serif; \mac{n} in the paper), its run
+# tag and its hardware (tooling.machine.hardware_key). Two people's identical
+# Macs are two Macs. A run from a Mac not listed here stops the figures, so
+# that every Mac is named on purpose.
 machines:
-  - label: Mac 1
+  - number: 1
     tag: neildhir
     model_identifier: "Mac16,1"
     chip: Apple M4
@@ -23,14 +24,15 @@ machines:
     memory_gb: 16
 
 # Input file -> the configuration it holds, as upstream's examples call it
-# (examples/*/README.txt). The ATEN files are Wistell-A scaled to the size
-# and field strength of ARIES-CS.
+# (examples/*/README.txt), and the paper's bibliography key of the work that
+# introduced it (cited in the suite table). The ATEN files are Wistell-A
+# scaled to the size and field strength of ARIES-CS.
 equilibria:
-  boozmn_aten_rescaled.nc: Wistell-A
-  wout_aten_rescaled.nc: Wistell-A
-  boozmn_ariescs_low_res.nc: ARIES-CS
-  boozmn_beta2.5_QH.nc: QH (Landreman \& Buller)
-  coils.curves_22_7_21: Wistell-A coils
+  boozmn_aten_rescaled.nc: {name: Wistell-A, cite: bader2020new}
+  wout_aten_rescaled.nc: {name: Wistell-A, cite: bader2020new}
+  boozmn_ariescs_low_res.nc: {name: ARIES-CS, cite: ku2008physics}
+  boozmn_beta2.5_QH.nc: {name: QH, cite: landreman2022optimization}
+  coils.curves_22_7_21: {name: Wistell-A coils, cite: bader2020new}
 
 # The groups the speedup overview sorts the suite into, in order.
 groups:

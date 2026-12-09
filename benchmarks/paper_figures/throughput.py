@@ -49,7 +49,7 @@ def speedup_overview(settings: Settings, out: Path) -> list[dict[str, str | None
         out,
         "speedup_overview",
         value=speedup,
-        xlabel=r"speedup, CPU wall time / Metal wall time",
+        xlabel=r"Speedup, CPU wall time / Metal wall time",
         reference=1.0,
         hollow=(cpu_capped, CAPPED_LABEL),
     )
@@ -168,10 +168,10 @@ def scaling(settings: Settings, out: Path) -> list[dict[str, str | None]]:
             draw_scaling(top, bottom, b, m, settings)
             shown.add(m.mac)
         top.set_title(settings.short_name(b.name))
-        bottom.set_xlabel(r"particles")
+        bottom.set_xlabel(r"Particles")
         bottom.set_ylim(bottom=0)
-    axes[0].set_ylabel(r"wall time [s]")
-    axes[len(names)].set_ylabel(r"speedup")
+    axes[0].set_ylabel(r"Wall time [s]")
+    axes[len(names)].set_ylabel(r"Speedup")
     macs = [m for m in settings.macs if m in shown]
     style.legend_below(
         fig,
@@ -189,8 +189,8 @@ def draw_scaling(
     n, t_cpu, t_gpu = scaling_points(b, m)
     ls = style.linestyle(settings.macs, m.mac)
     line = {"linestyle": ls, "alpha": style.ALPHA, "marker": "o"}
-    top.loglog(n, t_cpu, color=style.CPU, **line)
-    top.loglog(n, t_gpu, color=style.METAL, **line)
+    top.loglog(n, t_cpu, color=style.CPU, lw=style.WIDTHS["cpu"], **line)
+    top.loglog(n, t_gpu, color=style.METAL, lw=style.WIDTHS["metal"], **line)
     bottom.semilogx(n, t_cpu / t_gpu, color=style.NEUTRAL, **line)
 
 

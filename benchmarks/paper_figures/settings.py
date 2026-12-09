@@ -32,14 +32,40 @@ class Layout:
 class Mac:
     """A Mac as the paper names it, and the runs that are its."""
 
-    label: str  # e.g. "Mac 1"
+    number: int  # its row in the paper's machines table: M_1, M_2, ...
     tag: str  # the run tag its runs are filed under
     hardware: tuple[str | int, ...]  # tooling.machine.hardware_key
+
+    @property
+    def label(self) -> str:
+        """Its name in the figures (LaTeX math), e.g. M_1 in sans serif."""
+        return rf"$\mathsf{{M}}_{{{self.number}}}$"
+
+    @property
+    def tex(self) -> str:
+        """Its name in generated LaTeX: the paper's \\mac macro."""
+        return rf"\mac{{{self.number}}}"
+
+    @property
+    def key(self) -> str:
+        """Its name in \\paperresult and record keys, e.g. "M1"."""
+        return f"M{self.number}"
 
     def matches(self, machine: dict[str, Any], tag: str | None) -> bool:
         """Whether a run's machine record (and tag, if it has one) is this Mac's."""
         same_tag = tag is None or tag == self.tag
         return same_tag and mach.hardware_key(machine) == self.hardware
+
+
+@dataclass(frozen=True)
+class Equilibrium:
+    name: str  # the configuration, as upstream's examples name it
+    cite: str  # the paper's bibliography key of the work that introduced it
+
+    @property
+    def tex(self) -> str:
+        """Its name with its citation, for the paper's tables."""
+        return rf"{self.name} \citep{{{self.cite}}}"
 
 
 @dataclass(frozen=True)
@@ -91,7 +117,7 @@ class Studies:
 class Settings:
     layout: Layout
     macs: tuple[Mac, ...]
-    equilibria: dict[str, str]  # input file name -> configuration
+    equilibria: dict[str, Equilibrium]  # input file name -> configuration
     groups: dict[str, str]  # group key -> heading, in order
     benchmarks: dict[str, BenchmarkName]  # suite name -> how the paper shows it
 
@@ -153,14 +179,14 @@ def load(path: Path) -> Settings:
     layout = Layout(**_keys(top["layout"], {"text_width_in", "font_size_pt", "usetex"}))
     macs = tuple(
         Mac(
-            label=m["label"],
+            number=int(m["number"]),
             tag=m["tag"],
             hardware=tuple(m[k] for k in HARDWARE_KEYS),
         )
-        for m in (_keys(m, {"label", "tag", *HARDWARE_KEYS}) for m in top["machines"])
+        for m in (_keys(m, {"number", "tag", *HARDWARE_KEYS}) for m in top["machines"])
     )
-    if len({m.label for m in macs}) != len(macs):
-        raise ValueError("machines: two Macs share a label")
+    if len({m.number for m in macs}) != len(macs):
+        raise ValueError("machines: two Macs share a number")
     groups = dict(top["groups"])
     benchmarks = {
         name: BenchmarkName(**_keys(entry, {"name", "group"}))
@@ -184,7 +210,10 @@ def load(path: Path) -> Settings:
     return Settings(
         layout=layout,
         macs=macs,
-        equilibria=dict(top["equilibria"]),
+        equilibria={
+            file: Equilibrium(**_keys(entry, {"name", "cite"}))
+            for file, entry in top["equilibria"].items()
+        },
         groups=groups,
         benchmarks=benchmarks,
         figures=figures,

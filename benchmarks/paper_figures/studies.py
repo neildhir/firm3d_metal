@@ -40,6 +40,7 @@ CURVE_TMIN_S = 1.0e-6  # start of an outside-code loss curve [s]
 BAND_ALPHA = 0.12  # of the exact 95% bands behind the loss curves
 # the outside codes' traces, by label, after the CPU's and Metal's colours
 OTHER_COLOURS = ("#CC79A7", "#56B4E9", "#E69F00", "#000000")
+TRACE_WIDTHS = (2.0, 0.5)  # widest and thinnest line of the outside traces [pt]
 OFF_SCAN_MARKERS = {"tol": "^", "table": "D", "nudge": "v"}
 
 
@@ -86,9 +87,9 @@ def draw_losses_vs_resolution(
         ax.set_xscale("log", base=2)
         ax.set_xticks(resolutions, [str(n) for n in resolutions])
         ax.minorticks_off()
-        ax.set_xlabel(r"field-table cells per dimension")
+        ax.set_xlabel(r"Field-table cells per dimension")
         ax.set_title(names[name])
-    axes[0].set_ylabel(r"markers lost by $t_\mathrm{max}$ [\%]")
+    axes[0].set_ylabel(r"Markers lost by $t_\mathrm{max}$ [\%]")
 
     def entry(colour: str, marker: str, label: str, filled: bool = True) -> Line2D:
         return Line2D(
@@ -191,7 +192,7 @@ def draw_convergence_comparisons(
         ax.set_ylim(len(pairs) - 0.5, -0.5)
         ax.tick_params(axis="y", length=0)
         ax.grid(axis="y", visible=False)
-        ax.set_xlabel(r"change in markers lost [\%]")
+        ax.set_xlabel(r"Change in markers lost [\%]")
         ax.set_title(names[name])
     style.legend_below(
         fig,
@@ -219,6 +220,8 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
     )
     colours = trace_colours(s.traces)
+    # widest first, as style.WIDTHS, so that coinciding curves all show
+    widths = dict(zip(s.traces, np.linspace(*TRACE_WIDTHS, len(s.traces)), strict=True))
     for ax, case in zip(axes, study.cases.values(), strict=True):
         traces = outside_report.load_case(folder, case).traces
         times = np.geomspace(CURVE_TMIN_S, case.tmax_s, CURVE_POINTS)
@@ -226,7 +229,14 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
             if label not in traces:
                 continue
             frac, low, high = outside_cmp.loss_curve(traces[label], times, case.tmax_s)
-            ax.step(times, 100 * frac, where="post", color=colours[label])
+            ax.step(
+                times,
+                100 * frac,
+                where="post",
+                color=colours[label],
+                lw=widths[label],
+                alpha=style.ALPHA,
+            )
             ax.fill_between(
                 times,
                 100 * low,
@@ -237,13 +247,13 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
                 alpha=BAND_ALPHA,
             )
         ax.set_xscale("log")
-        ax.set_xlabel(r"time [s]")
+        ax.set_xlabel(r"Time [s]")
         ax.set_title(s.cases.get(case.name, case.name))
-    axes[0].set_ylabel(r"markers lost [\%]")
+    axes[0].set_ylabel(r"Markers lost [\%]")
     style.legend_below(
         fig,
         extra=[
-            Line2D([], [], color=colours[label], label=name)
+            Line2D([], [], color=colours[label], lw=widths[label], label=name)
             for label, name in s.traces.items()
         ],
         ncols=3,
@@ -274,11 +284,18 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     fig, (left, right) = style.figure(settings.layout, PANEL_IN + LEGEND_IN, ncols=2)
     for leg, colour in (("cpu", style.CPU), ("metal", style.METAL)):
         times, lost = data.loss_curve(fresh[leg], tmax)
-        left.step(times, lost, where="post", color=colour, alpha=style.ALPHA)
+        left.step(
+            times,
+            lost,
+            where="post",
+            color=colour,
+            lw=style.WIDTHS[leg],
+            alpha=style.ALPHA,
+        )
     left.set_xscale("log")
     left.set_yscale("log")
-    left.set_xlabel(r"time [s]")
-    left.set_ylabel(r"fraction lost")
+    left.set_xlabel(r"Time [s]")
+    left.set_ylabel(r"Fraction lost")
     rows = [
         (
             f"suite, {m.mac.label}, {len(cpu):,}".replace(",", "{,}"),
@@ -311,7 +328,7 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     right.set_ylim(len(rows) - 0.5, -0.5)
     right.tick_params(axis="y", length=0)
     right.grid(axis="y", visible=False)
-    right.set_xlabel(r"change in markers lost, Metal against CPU [\%]")
+    right.set_xlabel(r"Change in markers lost, Metal against CPU [\%]")
     style.legend_below(fig, backends=("cpu", "metal"))
     style.save(fig, out, "study_saw_nok_fresh")
     return [{"run": s.results, "commit": None}, *data.sources(suite)]

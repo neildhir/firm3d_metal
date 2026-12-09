@@ -62,12 +62,12 @@ def paper_config(tag: str = "neil") -> dict[str, Any]:
         "layout": {"text_width_in": 6.5, "font_size_pt": 8, "usetex": False},
         "machines": [
             {
-                "label": "Mac 1",
+                "number": 1,
                 "tag": tag,
                 **{k: m[k] for k in paper_settings.HARDWARE_KEYS},
             }
         ],
-        "equilibria": {"synthetic_boozmn.nc": "Synthetic"},
+        "equilibria": {"synthetic_boozmn.nc": {"name": "Synthetic", "cite": "key"}},
         "groups": {"losses": "Losses", "collisional": "Collisions", "other": "Other"},
         "benchmarks": {
             LOSS: {"name": "loss", "group": "losses"},
@@ -208,24 +208,22 @@ class TestMakePaperFigures(unittest.TestCase):
         macros = (draw(self.root, paper_config()) / "results_macros.tex").read_text()
         # identical CPU and GPU traces: no change in markers lost
         for key, value in (
-            (f"speedup/{LOSS}/Mac 1", f"{CPU_WALL_SCALE:.1f}"),
-            (f"losschange/{LOSS}/Mac 1", r"+0\%"),
-            (f"a100-f64/{LOSS}/Mac 1", "3.0"),
-            (f"a100-f32/{LOSS}/Mac 1", "5.0"),
+            (f"speedup/{LOSS}/M1", f"{CPU_WALL_SCALE:.1f}"),
+            (f"losschange/{LOSS}/M1", r"+0\%"),
+            (f"a100-f64/{LOSS}/M1", "3.0"),
+            (f"a100-f32/{LOSS}/M1", "5.0"),
         ):
             self.assertIn(rf"\csname paperresult@{key}\endcsname{{{value}}}", macros)
 
     def test_machines_table_lists_the_ranks_of_every_run(self) -> None:
         table = (draw(self.root, paper_config()) / "tab_machines.tex").read_text()
-        self.assertIn("Mac 1 & MacBook Pro (Mac16,1) & Apple M4", table)
+        self.assertIn(r"\mac{1} & MacBook Pro (Mac16,1) & Apple M4", table)
         self.assertIn("& 8, 10 \\\\", table)
 
     def test_a_cpu_leg_on_fewer_ranks_than_cores_is_capped(self) -> None:
         # the conservation run's CPU leg ran on 8 of the synthetic Mac's 10 cores
         macros = (draw(self.root, paper_config()) / "results_macros.tex").read_text()
-        self.assertIn(
-            rf"paperresult@cpuranks/{CONSERVATION}/Mac 1\endcsname{{8}}", macros
-        )
+        self.assertIn(rf"paperresult@cpuranks/{CONSERVATION}/M1\endcsname{{8}}", macros)
         settings = paper_settings.load(self.root / "paper.yaml")
         with mock.patch.object(mp, "RESULTS_DIR", self.root / "results"):
             capped = {
@@ -249,7 +247,7 @@ class TestSettings(unittest.TestCase):
 
     def test_the_fork_config_loads(self) -> None:
         settings = paper_settings.load(mp.BENCH_DIR / "paper_figures" / "config.yaml")
-        self.assertEqual(settings.macs[0].label, "Mac 1")
+        self.assertEqual(settings.macs[0].label, r"$\mathsf{M}_{1}$")
 
     def test_unknown_key_fails_at_load(self) -> None:
         config = paper_config()
@@ -269,10 +267,10 @@ class TestSettings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown group: synth-loss"):
             self.load(config)
 
-    def test_two_macs_sharing_a_label_fail_at_load(self) -> None:
+    def test_two_macs_sharing_a_number_fail_at_load(self) -> None:
         config = paper_config()
         config["machines"].append({**config["machines"][0], "tag": "other"})
-        with self.assertRaisesRegex(ValueError, "share a label"):
+        with self.assertRaisesRegex(ValueError, "share a number"):
             self.load(config)
 
 

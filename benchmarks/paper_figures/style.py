@@ -23,13 +23,16 @@ METAL = "#D55E00"
 CUDA = "#009E73"
 NEUTRAL = "#4d4d4d"  # what is neither backend: speedups, floors
 FAINT = 0.3  # alpha of what sits behind the lines (individual cells, floors)
-ALPHA = 0.8  # lets coincident lines of several Macs show through
+ALPHA = 0.7  # lets coincident curves show through one another
 
 BACKENDS = {  # leg -> legend text, colour
     "cpu": ("CPU, float64", CPU),
     "metal": ("Metal GPU, float32", METAL),
     "cuda": ("CUDA A100, float64", CUDA),
 }
+# line widths by backend [pt]: drawn in this order, widest first, curves that
+# coincide (the CPU's, Metal's and CUDA's of one ensemble) show as nested lines
+WIDTHS = {"cpu": 2.0, "metal": 1.1, "cuda": 0.5}
 LINESTYLES: tuple[LineStyleType, ...] = ("-", "--", ":", "-.")  # by Mac, config order
 MARKERS = ("o", "s", "D", "^", "v", "P")
 
@@ -107,7 +110,8 @@ def legend_below(
         Most entries per row.
     """
     handles: list[Artist] = [
-        Line2D([], [], color=BACKENDS[b][1], label=BACKENDS[b][0]) for b in backends
+        Line2D([], [], color=BACKENDS[b][1], lw=WIDTHS[b], label=BACKENDS[b][0])
+        for b in backends
     ]
     handles += [
         Line2D(

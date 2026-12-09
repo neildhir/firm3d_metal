@@ -60,10 +60,10 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
     else:
         for m in b.macs:
             throughput.draw_scaling(wall, speed, b, m, settings)
-        wall.set_xlabel(r"particles")
-        wall.set_ylabel(r"wall time [s]")
-        speed.set_xlabel(r"particles")
-        speed.set_ylabel(r"speedup")
+        wall.set_xlabel(r"Particles")
+        wall.set_ylabel(r"Wall time [s]")
+        speed.set_xlabel(r"Particles")
+        speed.set_ylabel(r"Speedup")
         speed.set_ylim(bottom=0)
         with_cuda = draw_physics(physics, b, settings)
     style.legend_below(
@@ -82,8 +82,8 @@ def draw_physics(ax: Axes, b: Benchmark, settings: Settings) -> bool:
         return drew_cuda
     if any_lost(b):
         drew_cuda = agreement.draw_loss_curves(ax, b, settings)
-        ax.set_xlabel(r"time [s]")
-        ax.set_ylabel(r"fraction lost")
+        ax.set_xlabel(r"Time [s]")
+        ax.set_ylabel(r"Fraction lost")
         return drew_cuda
     draw_survivors(ax, b, settings)
     return False
@@ -116,12 +116,14 @@ def draw_survivors(ax: Axes, b: Benchmark, settings: Settings) -> None:
             bins=bins,
             density=True,
             histtype="step",
-            color=style.CPU if leg == "cpu" else style.METAL,
+            color=style.BACKENDS[leg][1],
+            lw=style.WIDTHS[leg],
             linestyle=style.linestyle(settings.macs, m.mac),
             alpha=style.ALPHA,
         )
-    ax.set_xlabel(sf.radial_name(b.cfg).replace("_", r"\_"))
-    ax.set_ylabel(r"probability density")
+    radial = sf.radial_name(b.cfg).replace("_", r"\_")
+    ax.set_xlabel(radial[:1].upper() + radial[1:])
+    ax.set_ylabel(r"Probability density")
 
 
 def figure_tex(b: Benchmark, settings: Settings, name: str) -> str:

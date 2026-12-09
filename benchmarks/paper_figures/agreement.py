@@ -40,9 +40,9 @@ def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     for ax in axes[len(drawn) :]:
         ax.set_visible(False)
     for ax in axes[: len(drawn)]:
-        ax.set_xlabel(r"time [s]")
+        ax.set_xlabel(r"Time [s]")
     for ax in axes[::COLUMNS]:
-        ax.set_ylabel(r"fraction lost")
+        ax.set_ylabel(r"Fraction lost")
     macs = [m for m in settings.macs if m in shown]
     style.legend_below(
         fig,
@@ -61,7 +61,13 @@ def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings) -> bool:
         for leg, color in (("cpu", style.CPU), ("metal", style.METAL)):
             times, lost = data.loss_curve(data.final_states(m, leg, 5), tmax)
             ax.step(
-                times, lost, where="post", color=color, linestyle=ls, alpha=style.ALPHA
+                times,
+                lost,
+                where="post",
+                color=color,
+                lw=style.WIDTHS[leg],
+                linestyle=ls,
+                alpha=style.ALPHA,
             )
 
     def cuda_curve() -> dict[str, list[float]]:
@@ -75,6 +81,7 @@ def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings) -> bool:
             curve["fraction"],
             where="post",
             color=style.CUDA,
+            lw=style.WIDTHS["cuda"],
             alpha=style.ALPHA,
         )
     ax.set_xscale("log")
@@ -136,7 +143,7 @@ def loss_agreement(settings: Settings, out: Path) -> list[dict[str, str | None]]
     ax.set_ylim(len(rows) - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel(r"change in markers lost, first named against second [\%]")
+    ax.set_xlabel(r"Change in markers lost, first named against second [\%]")
     style.legend_below(fig, extra=list(legend.values()), ncols=2)
     style.save(fig, out, "loss_agreement")
     return data.sources(*drawn)
@@ -169,7 +176,7 @@ def intervals(
             )
             return record(c.loss_change, c.loss_change_ci)
 
-        rec = reference_cache.get(b, f"metal-vs-double/{m.mac.label}", metal_vs_double)
+        rec = reference_cache.get(b, f"metal-vs-double/{m.mac.key}", metal_vs_double)
         if rec is not None:
             label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
             found.append(Interval.recorded(rec, label, style.CUDA, "s"))

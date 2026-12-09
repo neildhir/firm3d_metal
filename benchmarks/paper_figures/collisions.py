@@ -23,9 +23,9 @@ from tooling.plotting.common import warn
 HEIGHT_IN = 3.6  # the whole figure [in]
 SHIFT_SCALE = 1e4  # speed shifts are plotted in units of 1e-4 v0
 VARIABLES = {  # collision_stats.VARIABLES key -> x label
-    "v": r"speed at $t_\mathrm{max}$, $v/v_0$",
-    "xi": r"pitch at $t_\mathrm{max}$, $v_\parallel/v$",
-    "s": r"flux label at $t_\mathrm{max}$, $s$",
+    "v": r"Speed at $t_\mathrm{max}$, $v/v_0$",
+    "xi": r"Pitch at $t_\mathrm{max}$, $v_\parallel/v$",
+    "s": r"Flux label at $t_\mathrm{max}$, $s$",
 }
 
 
@@ -58,12 +58,12 @@ def draw_distributions(
     """Histograms of each variable (keys) over each trace's confined
     particles, one axes each; whether CUDA's trace was drawn."""
     tmax, v0 = b.cfg.ensemble().tmax_s, b.cfg.particle.velocity
-    curves = []  # (final states, colour, line style)
+    curves = []  # (final states, backend, line style)
     for m in b.macs:
         ls = style.linestyle(settings.macs, m.mac)
         curves += [
-            (data.final_states(m, "cpu"), style.CPU, ls),
-            (data.final_states(m, "metal"), style.METAL, ls),
+            (data.final_states(m, "cpu"), "cpu", ls),
+            (data.final_states(m, "metal"), "metal", ls),
         ]
     variables = [confined_variables(states, tmax, v0) for states, _, _ in curves]
     drew_cuda = False
@@ -86,21 +86,28 @@ def draw_distributions(
             if hist is None
             else hist["edges"]
         )
-        if hist is not None:
-            ax.stairs(hist["density"], bins, color=style.CUDA, alpha=style.ALPHA)
-            drew_cuda = True
-        for v, (_, color, ls) in zip(variables, curves, strict=True):
+        for v, (_, leg, ls) in zip(variables, curves, strict=True):
             ax.hist(
                 v[key],
                 bins=bins,
                 density=True,
                 histtype="step",
-                color=color,
+                color=style.BACKENDS[leg][1],
+                lw=style.WIDTHS[leg],
                 linestyle=ls,
                 alpha=style.ALPHA,
             )
+        if hist is not None:  # last and thinnest, over the others
+            ax.stairs(
+                hist["density"],
+                bins,
+                color=style.CUDA,
+                lw=style.WIDTHS["cuda"],
+                alpha=style.ALPHA,
+            )
+            drew_cuda = True
         ax.set_xlabel(VARIABLES[key])
-    axes[0].set_ylabel(r"probability density")
+    axes[0].set_ylabel(r"Probability density")
     axes[0].set_title(settings.short_name(b.name), loc="left")
     return drew_cuda
 
@@ -144,7 +151,7 @@ def draw_shifts(ax: Axes, benches: list[Benchmark], settings: Settings) -> list[
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
     ax.set_xlabel(
-        r"shift in mean $v/v_0$ at $t_\mathrm{max}$, first named minus second "
+        r"Shift in mean $v/v_0$ at $t_\mathrm{max}$, first named minus second "
         r"[$10^{-4}$]"
     )
     return list(legend.values())
@@ -175,7 +182,7 @@ def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
             v = c.variables["v"]
             return record(v.mean_shift, v.mean_shift_ci)
 
-        rec = reference_cache.get(b, f"speed-shift/{m.mac.label}", metal_vs_double)
+        rec = reference_cache.get(b, f"speed-shift/{m.mac.key}", metal_vs_double)
         if rec is not None:
             label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
             found.append(Interval.recorded(rec, label, style.CUDA, "s"))
