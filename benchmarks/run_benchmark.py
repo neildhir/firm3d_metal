@@ -571,4 +571,5 @@ def git(*args: str) -> str:
 
 
 if __name__ == "__main__":
-    main()
+    with mach.kept_awake():
+        main()

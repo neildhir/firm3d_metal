@@ -81,6 +81,34 @@ class TestStopwatch(unittest.TestCase):
         self.assertEqual(self.conditions("linux"), {"wall_s": 4.0, "others_cores": 0.5})
 
 
+class TestKeptAwake(unittest.TestCase):
+    def test_does_nothing_off_macos(self) -> None:
+        with (
+            mock.patch.object(mach.sys, "platform", "linux"),
+            mock.patch.object(mach.subprocess, "Popen") as popen,
+            mach.kept_awake(),
+        ):
+            pass
+        popen.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "darwin", "caffeinate is macOS's")
+    def test_holds_the_assertion_only_inside_the_block(self) -> None:
+        pattern = f"caffeinate -i -w {os.getpid()}"
+        with mach.kept_awake():
+            held = mach.subprocess.run(["pgrep", "-f", pattern], capture_output=True)
+        after = mach.subprocess.run(["pgrep", "-f", pattern], capture_output=True)
+        self.assertEqual(held.returncode, 0)
+        self.assertEqual(after.returncode, 1)
+
+    @unittest.skipUnless(sys.platform == "darwin", "caffeinate is macOS's")
+    def test_releases_it_when_the_block_raises(self) -> None:
+        pattern = f"caffeinate -i -w {os.getpid()}"
+        with self.assertRaises(RuntimeError), mach.kept_awake():
+            raise RuntimeError("a leg failed")
+        after = mach.subprocess.run(["pgrep", "-f", pattern], capture_output=True)
+        self.assertEqual(after.returncode, 1)
+
+
 class TestFreeMemory(unittest.TestCase):
     def test_parses_memory_pressure(self) -> None:
         text = (

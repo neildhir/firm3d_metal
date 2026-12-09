@@ -179,7 +179,9 @@ bash install/macOS/install_firm3d_metal.sh
 
 **2. Run the benchmarks.** Plug in the power adapter, quit other apps
 (browsers, chat, IDEs: the CPU legs need most of a 16 GB Mac's memory), and
-leave the machine alone until they finish. Run the whole suite, one
+leave the machine alone until they finish. The run keeps the Mac from
+idle-sleeping (`caffeinate`), but closing the lid still sleeps it, and a
+timing it sleeps through counts the sleep: keep the lid open. Run the whole suite, one
 benchmark after another with a cooling pause between them (about 3½ hours
 on a base M4 MacBook Pro, longer on fewer cores), or any benchmarks by name ([the suite](suite/README.md) lists them):
 
