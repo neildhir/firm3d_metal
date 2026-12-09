@@ -99,7 +99,8 @@ rather than to the physics, more in the shear-Alfvén-wave benchmarks
 ([profiling report](../docs/metal/profiling-2026-12.md)). A build of
 upstream's tracer without those allocations, whose results are bitwise
 identical, was timed on the same M4 straight after the 2026-12-07 suite
-run: 10 ranks, the validation ensemble, one timing each. Against it the
+run: 10 ranks, the validation ensemble, one timing each
+([lean-cpu study](studies/lean-cpu/README.md)). Against it the
 speedups are 30–52% of the tables' figures:
 
 | Benchmark | Lean CPU, faster by | Speedup over the lean CPU, 2026-12-07 run |
@@ -153,6 +154,7 @@ Studies go deeper on one question than a benchmark, outside
 | [Outside code](studies/outside-code/README.md) | does a code sharing none of FIRM3D's code (SIMPLE, then ASCOT5) lose the same markers |
 | [saw-nok fresh sample](studies/saw-nok-fresh-sample/README.md) | is upstream-saw-nok's CPU-vs-GPU loss difference sample scatter (20,000 other alphas) |
 | [CUDA at 100k](studies/cuda-100k/README.md) | does Metal lose the same alphas as upstream's CUDA runs, all 100,000 of them (GPU only) |
+| [Lean CPU](studies/lean-cpu/README.md) | how much faster a CPU tracer without numpy allocation is, bitwise unchanged, and the GPU's speedups over it (CPU only) |
 
 The machine label in every table and legend reads: model (identifier) ·
 chip · CPU cores (performance + efficiency) · GPU cores · memory · macOS.
@@ -343,6 +345,7 @@ benchmarks/
     ├── analysis/        marker-by-marker and distribution comparisons, reference runs
     ├── convergence/     the loss-convergence study: config, one run, report
     ├── outside/         the outside-code study: SIMPLE inputs and outputs, comparisons
+    ├── lean_cpu.py      the lean-cpu study's comparison
     └── plotting/        shared figure style; the conservation kind's figures
 ```
 
