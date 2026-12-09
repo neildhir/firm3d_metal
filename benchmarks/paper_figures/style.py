@@ -10,6 +10,7 @@ from pathlib import Path
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
@@ -88,7 +89,7 @@ def legend_below(
     fig: Figure,
     backends: Sequence[str] = (),
     macs: Sequence[tuple[Mac, LineStyleType | None, str | None]] = (),
-    extra: Sequence[Line2D] = (),
+    extra: Sequence[Artist] = (),
     ncols: int = 4,
 ) -> None:
     """The figure's legend, below its axes.
@@ -100,12 +101,12 @@ def legend_below(
     macs : Sequence[tuple[Mac, LineStyleType | None, str | None]]
         (Mac, line style, marker) of each Mac shown, drawn in NEUTRAL; a
         line style or marker of None leaves it out.
-    extra : Sequence[Line2D]
-        Further handles, labelled.
+    extra : Sequence[Artist]
+        Further handles (lines, patches), labelled.
     ncols : int
         Most entries per row.
     """
-    handles = [
+    handles: list[Artist] = [
         Line2D([], [], color=BACKENDS[b][1], label=BACKENDS[b][0]) for b in backends
     ]
     handles += [

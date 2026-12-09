@@ -32,6 +32,23 @@ from tooling import survivor_fields as sf
 
 LOSS, COLLISIONS, CONSERVATION = "synth-loss", "synth-collisions", "synth-conservation"
 STUDY = "studies/cuda-100k/results/synthetic"
+FRESH = "studies/fresh/results/synthetic"  # a synthetic fresh-sample study
+# the fork's own filed studies, linked into the synthetic benchmarks folder
+REAL_STUDIES = ("loss-convergence", "outside-code")
+PDFS = (
+    "speedup_overview",
+    "scaling",
+    "metal_by_mac",
+    "loss_curves",
+    "loss_agreement",
+    "collisions",
+    "conservation",
+    "a100",
+    "study_convergence_losses",
+    "study_convergence_comparisons",
+    "study_outside_code",
+    "study_saw_nok_fresh",
+)
 CPU_WALL_SCALE = 7.0  # support.write_loss_run's default: CPU wall over GPU wall
 COMMIT = "0" * 40
 
@@ -65,7 +82,33 @@ def paper_config(tag: str = "neil") -> dict[str, Any]:
             "conservation": CONSERVATION,
             "cuda_100k": [STUDY],
         },
+        "studies": real_studies_config()
+        | {"saw_nok_fresh": {"results": FRESH, "benchmark": LOSS}},
     }
+
+
+def real_studies_config() -> dict[str, Any]:
+    """The fork config's loss-convergence and outside-code entries."""
+    fork = yaml.safe_load((mp.BENCH_DIR / "paper_figures" / "config.yaml").read_text())[
+        "studies"
+    ]
+    return {k: fork[k] for k in ("loss_convergence", "outside_code")}
+
+
+def link_real_studies(root: Path) -> None:
+    """The fork's filed studies, linked under root/studies."""
+    (root / "studies").mkdir(exist_ok=True)
+    for name in REAL_STUDIES:
+        (root / "studies" / name).symlink_to(mp.BENCH_DIR / "studies" / name)
+
+
+def write_fresh_sample(root: Path) -> None:
+    """A fresh-sample result folder: CPU and Metal traces of other markers."""
+    folder = root / FRESH
+    folder.mkdir(parents=True)
+    for leg, offset in (("cpu", 5), ("metal", 6)):
+        states = final_states(N, TMAX, lost_fraction=0.1, offset=offset)
+        np.savez_compressed(folder / f"{leg}_final_states.npz", final_states=states)
 
 
 def write_study(root: Path) -> None:
@@ -128,15 +171,16 @@ class TestMakePaperFigures(unittest.TestCase):
             results / CONSERVATION, "run-cons", created=created, mpi_ranks=8
         )
         write_study(self.root)
+        link_real_studies(self.root)
+        write_fresh_sample(self.root)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def test_draws_every_figure_and_table(self) -> None:
         out = draw(self.root, paper_config())
-        for name in mpf.FIGURES:
-            if name != "appendix":
-                self.assertTrue((out / f"{name}.pdf").is_file(), name)
+        for name in PDFS:
+            self.assertTrue((out / f"{name}.pdf").is_file(), name)
         for bench in (LOSS, COLLISIONS, CONSERVATION):
             self.assertTrue((out / f"app_{bench}.pdf").is_file(), bench)
         for name in ("tab_machines", "tab_suite", "tab_cuda100k", "results_macros"):

@@ -85,3 +85,30 @@ figures:
   conservation: conservation-qh
   # the cuda-100k study's results, relative to benchmarks/: one folder per Mac
   cuda_100k: [studies/cuda-100k/results/2026-12-08-suite4_Mac16-1_M4-10gpu]
+
+# The studies the appendix draws (paper_figures/studies.py), their results
+# relative to benchmarks/.
+studies:
+  loss_convergence:
+    config: studies/loss-convergence/config.yaml
+    results: studies/loss-convergence/results/2026-12-05_Mac16-1_M4-10gpu
+    cases: # case -> panel title
+      wistell-a: "Wistell-A, 5{,}000 markers"
+      upstream-boozer-vacuum: "ARIES-CS vacuum, 10{,}000 markers"
+      wistell-a-50k: "Wistell-A, 50{,}000 markers"
+  outside_code:
+    config: studies/outside-code/config.yaml
+    results: studies/outside-code/results/2026-12-06_Mac16-1_M4-10gpu
+    cases:
+      wistell-a: "Wistell-A"
+      coil-wout: "Wistell-A, free-boundary equilibrium"
+    traces: # drawn, in this order; the 100-marker pilots are left out
+      firm3d-cpu: "FIRM3D CPU, float64"
+      firm3d-gpu: "FIRM3D Metal, float32"
+      symplectic: "SIMPLE, symplectic Euler"
+      rk45: "SIMPLE, RK45"
+      ascot: "ASCOT5, $200^2 \\times 180$ field grid"
+      ascot-300: "ASCOT5, $300^2 \\times 270$ field grid"
+  saw_nok_fresh:
+    results: studies/saw-nok-fresh-sample/results/2026-12-06_Mac16-1_M4-10gpu
+    benchmark: upstream-saw-nok

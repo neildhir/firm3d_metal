@@ -37,6 +37,7 @@ from paper_figures import (
     appendix,
     collisions,
     latex,
+    studies,
     style,
     throughput,
 )
@@ -56,6 +57,9 @@ FIGURES: dict[str, Callable[[Settings, Path], list[dict[str, str | None]]]] = {
     "conservation": accuracy.conservation,
     "a100": a100.a100,
     "appendix": appendix.appendix,
+    "study_convergence": studies.loss_convergence,
+    "study_outside_code": studies.outside_code,
+    "study_saw_nok_fresh": studies.saw_nok_fresh,
 }
 
 

@@ -59,6 +59,34 @@ class Figures:
     cuda_100k: tuple[str, ...]  # study result folders, relative to benchmarks/
 
 
+@dataclass(frozen=True)
+class LossConvergence:
+    config: str  # the study's config, relative to benchmarks/
+    results: str  # its result folder, relative to benchmarks/
+    cases: dict[str, str]  # case -> its panel title (LaTeX)
+
+
+@dataclass(frozen=True)
+class OutsideCode:
+    config: str  # the study's config, relative to benchmarks/
+    results: str  # its result folder, relative to benchmarks/
+    cases: dict[str, str]  # case -> its panel title (LaTeX)
+    traces: dict[str, str]  # trace label -> legend text; the traces drawn, in order
+
+
+@dataclass(frozen=True)
+class SawNokFresh:
+    results: str  # the study's result folder, relative to benchmarks/
+    benchmark: str  # the suite benchmark it draws a fresh sample of
+
+
+@dataclass(frozen=True)
+class Studies:
+    loss_convergence: LossConvergence
+    outside_code: OutsideCode
+    saw_nok_fresh: SawNokFresh
+
+
 @dataclass(frozen=True, eq=False)  # hashed by identity, for the data caches
 class Settings:
     layout: Layout
@@ -68,6 +96,7 @@ class Settings:
     benchmarks: dict[str, BenchmarkName]  # suite name -> how the paper shows it
 
     figures: Figures
+    studies: Studies
 
     def mac(self, machine: dict[str, Any], tag: str | None = None) -> Mac:
         """The listed Mac a run's machine record (and tag) belongs to.
@@ -110,7 +139,16 @@ def load(path: Path) -> Settings:
     """
     raw = yaml.safe_load(path.read_text())
     top = _keys(
-        raw, {"layout", "machines", "equilibria", "groups", "benchmarks", "figures"}
+        raw,
+        {
+            "layout",
+            "machines",
+            "equilibria",
+            "groups",
+            "benchmarks",
+            "figures",
+            "studies",
+        },
     )
     layout = Layout(**_keys(top["layout"], {"text_width_in", "font_size_pt", "usetex"}))
     macs = tuple(
@@ -139,6 +177,8 @@ def load(path: Path) -> Settings:
         *figures.collision_shifts,
         figures.conservation,
     }
+    studies = studies_section(top["studies"])
+    named.add(studies.saw_nok_fresh.benchmark)
     if unknown := sorted(named - benchmarks.keys()):
         raise ValueError(f"figures name unknown benchmarks: {', '.join(unknown)}")
     return Settings(
@@ -148,6 +188,23 @@ def load(path: Path) -> Settings:
         groups=groups,
         benchmarks=benchmarks,
         figures=figures,
+        studies=studies,
+    )
+
+
+def studies_section(raw: Any) -> Studies:
+    """The studies: section, typed."""
+    s = _keys(raw, {"loss_convergence", "outside_code", "saw_nok_fresh"})
+    return Studies(
+        loss_convergence=LossConvergence(
+            **_keys(s["loss_convergence"], {"config", "results", "cases"})
+        ),
+        outside_code=OutsideCode(
+            **_keys(s["outside_code"], {"config", "results", "cases", "traces"})
+        ),
+        saw_nok_fresh=SawNokFresh(
+            **_keys(s["saw_nok_fresh"], {"results", "benchmark"})
+        ),
     )
 
 

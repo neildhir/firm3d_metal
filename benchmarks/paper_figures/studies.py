@@ -1,0 +1,317 @@
+"""The appendix's study figures, from the studies' filed results (studies/):
+
+- loss-convergence: markers lost against field-table resolution, and the
+  change in markers lost between runs that differ in one error source,
+  against the floor of starts nudged by float32 roundoff;
+- outside-code: loss fraction against time for FIRM3D's two tracers, SIMPLE
+  and ASCOT5 on the same markers;
+- saw-nok fresh sample: CPU and Metal loss curves on 20,000 fresh alphas, and
+  the change in markers lost there and in the suite's own sample.
+
+Each study's own loaders and comparisons are reused (tooling/convergence,
+tooling/outside, tooling/analysis/physics_check.py).
+"""
+
+import textwrap
+from pathlib import Path
+
+import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+
+from paper_figures import data, style
+from paper_figures.settings import Settings
+from tooling import common as bc
+from tooling.analysis import physics_check as phys
+from tooling.convergence import report as conv_report
+from tooling.convergence import study as conv
+from tooling.outside import compare as outside_cmp
+from tooling.outside import report as outside_report
+from tooling.outside import study as outside
+
+PANEL_IN = 2.2  # height of a row of panels [in]
+LEGEND_IN = 0.5  # room for the legend below the axes [in]
+ROW_IN = 0.3  # height of one comparison's row [in]
+PANEL_TITLE_IN = 0.45  # title and x axis of a stacked panel [in]
+LABEL_WIDTH = 45  # characters per line of a comparison's label
+CURVE_POINTS = 400  # times of an outside-code loss curve, log-spaced
+CURVE_TMIN_S = 1.0e-6  # start of an outside-code loss curve [s]
+BAND_ALPHA = 0.12  # of the exact 95% bands behind the loss curves
+# the outside codes' traces, by label, after the CPU's and Metal's colours
+OTHER_COLOURS = ("#CC79A7", "#56B4E9", "#E69F00", "#000000")
+OFF_SCAN_MARKERS = {"tol": "^", "table": "D", "nudge": "v"}
+
+
+def loss_convergence(settings: Settings, out: Path) -> list[dict[str, str | None]]:
+    """Two figures: losses against resolution, and the comparisons."""
+    s = settings.studies.loss_convergence
+    study = conv.Study.from_config(bc.load_config(data.study_folder(s.config)))
+    folder = data.study_folder(s.results)
+    results = {
+        name: conv_report.load_case(folder, case) for name, case in study.cases.items()
+    }
+    names = {k: s.cases.get(k, k) for k in study.cases}
+    draw_losses_vs_resolution(settings, out, study, results, names)
+    draw_convergence_comparisons(settings, out, study, results, names)
+    return [{"run": s.results, "commit": None}]
+
+
+def draw_losses_vs_resolution(
+    settings: Settings,
+    out: Path,
+    study: conv.Study,
+    results: dict[str, dict[str, conv_report.RunResult]],
+    names: dict[str, str],
+) -> None:
+    """Markers lost [%] against table resolution, exact 95% intervals; scan
+    runs joined, runs off the scan open."""
+    fig, axes = style.figure(
+        settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
+    )
+    for ax, (name, runs) in zip(axes, results.items(), strict=True):
+        scan_tol = study.cases[name].scan_tol
+        for backend, colour in (("cpu", style.CPU), ("metal", style.METAL)):
+            mine = [r for r in runs.values() if r.spec.backend == backend]
+            scan = sorted(
+                (r for r in mine if conv_report.is_scan(r.spec, scan_tol)),
+                key=lambda r: r.spec.resolution,
+            )
+            draw_loss_points(ax, scan, colour, "o", scan=True)
+            for r in mine:
+                if not conv_report.is_scan(r.spec, scan_tol):
+                    marker = OFF_SCAN_MARKERS[conv_report.off_scan_kind(r.spec)]
+                    draw_loss_points(ax, [r], colour, marker, scan=False)
+        resolutions = sorted({r.spec.resolution for r in runs.values()})
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(resolutions, [str(n) for n in resolutions])
+        ax.minorticks_off()
+        ax.set_xlabel(r"field-table cells per dimension")
+        ax.set_title(names[name])
+    axes[0].set_ylabel(r"markers lost by $t_\mathrm{max}$ [\%]")
+
+    def entry(colour: str, marker: str, label: str, filled: bool = True) -> Line2D:
+        return Line2D(
+            [],
+            [],
+            color=colour,
+            marker=marker,
+            markerfacecolor=colour if filled else "none",
+            linestyle="-" if filled else "none",
+            label=label,
+        )
+
+    style.legend_below(
+        fig,
+        extra=[
+            entry(style.CPU, "o", "CPU float64, its interpolant"),
+            entry(style.METAL, "o", "Metal float32, table of the exact field"),
+            entry(style.NEUTRAL, "^", "tighter tolerance", filled=False),
+            entry(style.METAL, "D", "Metal, table of the CPU's interpolant", False),
+            entry(style.METAL, "v", "Metal, starts nudged by float32 roundoff", False),
+        ],
+        ncols=2,
+    )
+    style.save(fig, out, "study_convergence_losses")
+
+
+def draw_loss_points(
+    ax: Axes, runs: list[conv_report.RunResult], colour: str, marker: str, scan: bool
+) -> None:
+    """Runs' loss fractions [%] with their intervals, joined on a scan."""
+    if not runs:
+        return
+    x = np.array([r.spec.resolution * conv_report.x_offset(r.spec, scan) for r in runs])
+    y = np.array([100 * r.loss.fraction for r in runs])
+    err = np.array(
+        [
+            [yi - 100 * r.loss.low, 100 * r.loss.high - yi]
+            for r, yi in zip(runs, y, strict=True)
+        ]
+    ).T
+    ax.errorbar(
+        x,
+        y,
+        yerr=err,
+        color=colour,
+        marker=marker,
+        markerfacecolor=colour if scan else "none",
+        linestyle="-" if scan else "none",
+        alpha=style.ALPHA,
+        capsize=1.5,
+        elinewidth=0.8,
+    )
+
+
+def draw_convergence_comparisons(
+    settings: Settings,
+    out: Path,
+    study: conv.Study,
+    results: dict[str, dict[str, conv_report.RunResult]],
+    names: dict[str, str],
+) -> None:
+    """Each comparison's change in markers lost, the floor's interval shaded."""
+    checks = {
+        name: conv.compare_runs(
+            conv_report.filed_final_states(results[name]),
+            case.comparisons,
+            case.tmax_s,
+        )
+        for name, case in study.cases.items()
+    }
+    counts = [len(c) for c in checks.values()]
+    fig, axes = style.figure(
+        settings.layout,
+        ROW_IN * sum(counts) + PANEL_TITLE_IN * len(counts) + LEGEND_IN,
+        nrows=len(counts),
+        height_ratios=counts,
+    )
+    for ax, (name, pairs) in zip(axes, checks.items(), strict=True):
+        runs = study.cases[name].runs
+        for i, (spec, c) in enumerate(pairs):
+            lo, hi = c.loss_change_ci
+            if conv_report.is_floor(runs[spec.a], runs[spec.b]):
+                ax.axvspan(100 * lo, 100 * hi, color=style.NEUTRAL, alpha=0.15, lw=0)
+            metal = "metal" in (runs[spec.a].backend, runs[spec.b].backend)
+            ax.errorbar(
+                100 * c.loss_change,
+                i,
+                xerr=[[100 * (c.loss_change - lo)], [100 * (hi - c.loss_change)]],
+                color=style.METAL if metal else style.CPU,
+                marker="o",
+                capsize=1.5,
+                elinewidth=0.8,
+            )
+        ax.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
+        ax.set_yticks(
+            range(len(pairs)),
+            [textwrap.fill(spec.isolates, LABEL_WIDTH) for spec, _ in pairs],
+            fontsize=settings.layout.font_size_pt - 2,
+        )
+        ax.set_ylim(len(pairs) - 0.5, -0.5)
+        ax.tick_params(axis="y", length=0)
+        ax.grid(axis="y", visible=False)
+        ax.set_xlabel(r"change in markers lost [\%]")
+        ax.set_title(names[name])
+    style.legend_below(
+        fig,
+        extra=[
+            Line2D([], [], color=style.METAL, marker="o", label="a Metal run compared"),
+            Line2D([], [], color=style.CPU, marker="o", label="two CPU runs compared"),
+            Patch(
+                color=style.NEUTRAL,
+                alpha=0.15,
+                label="floor: starts nudged by float32 roundoff",
+            ),
+        ],
+        ncols=3,
+    )
+    style.save(fig, out, "study_convergence_comparisons")
+
+
+def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
+    """Loss fraction against time, one panel per case, each trace with its
+    exact 95% band; the traces are those the config names."""
+    s = settings.studies.outside_code
+    study = outside.Study.from_config(bc.load_config(data.study_folder(s.config)))
+    folder = data.study_folder(s.results)
+    fig, axes = style.figure(
+        settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
+    )
+    colours = trace_colours(s.traces)
+    for ax, case in zip(axes, study.cases.values(), strict=True):
+        traces = outside_report.load_case(folder, case).traces
+        times = np.geomspace(CURVE_TMIN_S, case.tmax_s, CURVE_POINTS)
+        for label in s.traces:
+            if label not in traces:
+                continue
+            frac, low, high = outside_cmp.loss_curve(traces[label], times, case.tmax_s)
+            ax.step(times, 100 * frac, where="post", color=colours[label])
+            ax.fill_between(
+                times,
+                100 * low,
+                100 * high,
+                step="post",
+                lw=0,
+                color=colours[label],
+                alpha=BAND_ALPHA,
+            )
+        ax.set_xscale("log")
+        ax.set_xlabel(r"time [s]")
+        ax.set_title(s.cases.get(case.name, case.name))
+    axes[0].set_ylabel(r"markers lost [\%]")
+    style.legend_below(
+        fig,
+        extra=[
+            Line2D([], [], color=colours[label], label=name)
+            for label, name in s.traces.items()
+        ],
+        ncols=3,
+    )
+    style.save(fig, out, "study_outside_code")
+    return [{"run": s.results, "commit": None}]
+
+
+def trace_colours(traces: dict[str, str]) -> dict[str, str]:
+    """FIRM3D's CPU and Metal traces in the backends' colours, the outside
+    codes' in the rest, in the config's order."""
+    fixed = {"firm3d-cpu": style.CPU, "firm3d-gpu": style.METAL}
+    others = iter(OTHER_COLOURS)
+    return {label: fixed.get(label) or next(others) for label in traces}
+
+
+def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
+    """Left: CPU and Metal loss curves of the fresh sample. Right: the change
+    in markers lost, Metal against CPU, in the suite's sample and the fresh."""
+    s = settings.studies.saw_nok_fresh
+    folder = data.study_folder(s.results)
+    fresh = {
+        leg: np.load(folder / f"{leg}_final_states.npz")["final_states"][:, :5]
+        for leg in ("cpu", "metal")
+    }
+    suite = data.benchmark(s.benchmark, settings)
+    tmax = suite.cfg.ensemble().tmax_s
+    fig, (left, right) = style.figure(settings.layout, PANEL_IN + LEGEND_IN, ncols=2)
+    for leg, colour in (("cpu", style.CPU), ("metal", style.METAL)):
+        times, lost = data.loss_curve(fresh[leg], tmax)
+        left.step(times, lost, where="post", color=colour, alpha=style.ALPHA)
+    left.set_xscale("log")
+    left.set_yscale("log")
+    left.set_xlabel(r"time [s]")
+    left.set_ylabel(r"fraction lost")
+    rows = [
+        (
+            f"suite, {m.mac.label}, {len(cpu):,}".replace(",", "{,}"),
+            phys.compare(cpu, metal, tmax),
+        )
+        for m in suite.macs
+        for cpu, metal in [
+            (data.final_states(m, "cpu", 5), data.final_states(m, "metal", 5))
+        ]
+    ]
+    rows.append(
+        (
+            f"fresh sample, {len(fresh['cpu']):,}".replace(",", "{,}"),
+            phys.compare(fresh["cpu"], fresh["metal"], tmax),
+        )
+    )
+    for y, (_, c) in enumerate(rows):
+        lo, hi = c.loss_change_ci
+        right.errorbar(
+            100 * c.loss_change,
+            y,
+            xerr=[[100 * (c.loss_change - lo)], [100 * (hi - c.loss_change)]],
+            fmt="o",
+            color=style.METAL,
+            capsize=1.5,
+            elinewidth=0.8,
+        )
+    right.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
+    right.set_yticks(range(len(rows)), [label for label, _ in rows])
+    right.set_ylim(len(rows) - 0.5, -0.5)
+    right.tick_params(axis="y", length=0)
+    right.grid(axis="y", visible=False)
+    right.set_xlabel(r"change in markers lost, Metal against CPU [\%]")
+    style.legend_below(fig, backends=("cpu", "metal"))
+    style.save(fig, out, "study_saw_nok_fresh")
+    return [{"run": s.results, "commit": None}, *data.sources(suite)]
