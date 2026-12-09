@@ -32,7 +32,7 @@ from tooling.outside import study as outside
 
 PANEL_IN = 2.2  # height of a row of panels [in]
 LEGEND_IN = 0.5  # room for the legend below the axes [in]
-ROW_IN = 0.3  # height of one comparison's row [in]
+ROW_IN = 0.22  # height of one comparison's row [in]: the stack fits a page
 PANEL_TITLE_IN = 0.45  # title and x axis of a stacked panel [in]
 LABEL_WIDTH = 45  # characters per line of a comparison's label
 CURVE_POINTS = 400  # times of an outside-code loss curve, log-spaced
