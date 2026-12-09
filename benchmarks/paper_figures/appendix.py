@@ -26,6 +26,7 @@ from paper_figures.data import Benchmark
 from paper_figures.settings import Settings
 from tooling import survivor_fields as sf
 from tooling.common import lost_mask
+from tooling.plotting.common import step_histogram
 
 HEIGHT_IN = 2.0  # one benchmark's figure [in]
 COLLISION_KINDS = ("collisions", "cartesian_collisions")
@@ -114,7 +115,7 @@ def draw_survivors(ax: Axes, b: Benchmark, settings: Settings) -> None:
     pooled = np.concatenate([e.radial for e in ends])
     bins = np.linspace(pooled.min(), pooled.max(), mp.DISTRIBUTION_BINS + 1)
     for (m, leg, _), e in zip(traces, ends, strict=True):
-        style.step_histogram(
+        step_histogram(
             ax,
             e.radial,
             bins,

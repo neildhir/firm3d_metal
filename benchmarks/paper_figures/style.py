@@ -30,21 +30,14 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 from matplotlib.spines import Spine
 
 from paper_figures.settings import Layout, Mac
+from tooling.plotting.common import (  # one encoding for pages and paper
+    PALETTE,
+    check_distinct_without_colour,
+)
 
-PALETTE = {  # ggthemes' colorblind_pal (Okabe-Ito), in its order
-    "Black": "#000000",
-    "Orange": "#E69F00",
-    "Sky Blue": "#56B4E9",
-    "Bluish Green": "#009E73",
-    "Yellow": "#F0E442",
-    "Blue": "#0072B2",
-    "Vermillion": "#D55E00",
-    "Reddish Purple": "#CC79A7",
-}
 CPU = PALETTE["Blue"]
 METAL = PALETTE["Vermillion"]
 CUDA = PALETTE["Bluish Green"]
@@ -143,27 +136,6 @@ def trace(leg: str, macs: Sequence[Mac], mac: Mac, several: bool) -> dict[str, A
     return kw
 
 
-def step_histogram(
-    ax: Axes, values: np.ndarray, bins: Sequence[float] | np.ndarray, **kw: Any
-) -> Line2D:
-    """A probability-density histogram drawn as a step line, so that it takes
-    a line style and markers like any curve."""
-    density, edges = np.histogram(values, bins=bins, density=True)
-    return step_density(ax, density, edges, **kw)
-
-
-def step_density(
-    ax: Axes,
-    density: Sequence[float] | np.ndarray,
-    edges: Sequence[float] | np.ndarray,
-    **kw: Any,
-) -> Line2D:
-    """Densities per bin drawn as a step line over the bin edges."""
-    y = np.append(density, density[-1])
-    (line,) = ax.step(edges, y, where="post", **kw)
-    return line
-
-
 def legend_below(
     fig: Figure,
     backends: Sequence[str] = (),
@@ -215,49 +187,6 @@ def legend_below(
         ncols=min(len(handles), ncols),
         handlelength=2.6,
     )
-
-
-def check_distinct_without_colour(handles: Sequence[Artist]) -> None:
-    """Refuse legend entries that only colour tells apart.
-
-    Raises
-    ------
-    ValueError
-        If two handles have the same look but for colour.
-    """
-    seen: dict[tuple, str] = {}
-    for h in handles:
-        key = look(h)
-        label = str(h.get_label())
-        if key in seen:
-            raise ValueError(
-                f"legend entries {seen[key]!r} and {label!r} differ only in "
-                "colour; give one a line style, marker or hatch of its own"
-            )
-        seen[key] = label
-
-
-def look(h: Artist) -> tuple:
-    """What tells a legend handle apart without colour."""
-    if isinstance(h, Line2D):
-        fill = h.get_markerfacecolor()
-        hollow = isinstance(fill, str) and fill == "none"
-        return (
-            "line",
-            h.get_linestyle(),
-            h.get_marker(),
-            round(float(h.get_linewidth()), 2),
-            hollow,
-        )
-    if isinstance(h, Patch):
-        face = mcolors.to_hex(h.get_facecolor())
-        return (
-            "patch",
-            h.get_hatch() or "",
-            face == WHITE,
-            round(h.get_alpha() or 1, 2),
-        )
-    raise TypeError(f"legend handle of type {type(h).__name__}")
 
 
 def data_colours(fig: Figure) -> set[str]:

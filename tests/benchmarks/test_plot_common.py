@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from matplotlib.lines import Line2D
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -65,14 +66,14 @@ class TestSelectSeries(unittest.TestCase):
             series.first_run, datetime.fromisoformat("2026-11-01T10:00:00+00:00")
         )
 
-    def test_line_styles_follow_first_runs(self) -> None:
+    def test_markers_follow_first_runs(self) -> None:
         runs = [
             run("m4", "2026-11-01T10:00:00+00:00"),
             run("m1", "2026-11-02T10:00:00+00:00", chip="Apple M1", gpu_cores=7),
             run("m4-again", "2026-11-05T10:00:00+00:00"),
         ]
         series = pc.select_series(runs)
-        self.assertEqual([s.linestyle for s in series], ["-", "--"])
+        self.assertEqual([s.marker for s in series], list(pc.MARKERS[:2]))
         self.assertEqual(series[0].run.folder.name, "m4-again")
 
     def test_failed_runs_are_skipped_with_a_warning(self) -> None:
@@ -84,12 +85,13 @@ class TestSelectSeries(unittest.TestCase):
         self.assertEqual([s.run.folder.name for s in series], ["ok"])
         self.assertIn("bad", warned)
 
-    def test_fifth_machine_is_an_error(self) -> None:
+    def test_a_machine_past_the_last_marker_is_an_error(self) -> None:
+        n = len(pc.MARKERS) + 1
         runs = [
             run(f"r{i}", f"2026-11-0{i + 1}T10:00:00+00:00", gpu_cores=10 + i)
-            for i in range(5)
+            for i in range(n)
         ]
-        with self.assertRaisesRegex(ValueError, "5 machines"):
+        with self.assertRaisesRegex(ValueError, f"{n} machines"):
             pc.select_series(runs)
 
     def test_identical_hardware_is_told_apart_by_tag(self) -> None:
@@ -296,6 +298,21 @@ class TestLoadRuns(unittest.TestCase):
         self.assertIn("crashed.incomplete", warned)
         self.assertIn("no_record", warned)
         self.assertEqual(json.dumps(runs[0].cpu)[:1], "{")
+
+
+class TestDistinctWithoutColour(unittest.TestCase):
+    """The legend check that keeps plots readable without colour vision."""
+
+    def test_custom_dash_patterns_tell_lines_apart(self) -> None:
+        dashed = Line2D([], [], color=pc.C_CPU, linestyle="--", label="a")
+        custom = Line2D([], [], color=pc.C_GPU, linestyle=(0, (8, 2)), label="b")
+        pc.check_distinct_without_colour([dashed, custom])
+
+    def test_colour_alone_is_refused(self) -> None:
+        a = Line2D([], [], color=pc.C_CPU, linestyle=(0, (8, 2)), label="a")
+        b = Line2D([], [], color=pc.C_GPU, linestyle=(0, (8, 2)), label="b")
+        with self.assertRaisesRegex(ValueError, "differ only in colour"):
+            pc.check_distinct_without_colour([a, b])
 
 
 if __name__ == "__main__":

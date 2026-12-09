@@ -32,6 +32,7 @@ from tests.benchmarks.support import (
     write_loss_run,
 )
 from tooling import survivor_fields as sf
+from tooling.plotting import common as pc
 
 LOSS, COLLISIONS, CONSERVATION = "synth-loss", "synth-collisions", "synth-conservation"
 STUDY = "studies/cuda-100k/results/synthetic"
@@ -281,9 +282,9 @@ class TestColourVision(unittest.TestCase):
         a = Line2D([], [], color=style.CPU, linestyle="-", label="a")
         b = Line2D([], [], color=style.METAL, linestyle="-", label="b")
         with self.assertRaisesRegex(ValueError, "differ only in colour"):
-            style.check_distinct_without_colour([a, b])
+            pc.check_distinct_without_colour([a, b])
         dashed = Line2D([], [], color=style.METAL, linestyle="--", label="c")
-        style.check_distinct_without_colour([a, dashed])
+        pc.check_distinct_without_colour([a, dashed])
 
     def test_white_and_black_survive_every_deficiency(self) -> None:
         for kind in vision.DEFICIENCIES:

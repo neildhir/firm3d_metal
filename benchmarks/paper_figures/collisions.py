@@ -18,6 +18,7 @@ from paper_figures.data import Benchmark, MacRun
 from paper_figures.settings import Settings
 from tooling.analysis import collision_stats as cs
 from tooling.common import lost_mask
+from tooling.plotting.common import step_density, step_histogram
 from tooling.plotting.common import warn
 
 HEIGHT_IN = 3.6  # the whole figure [in]
@@ -92,11 +93,11 @@ def draw_distributions(
             else hist["edges"]
         )
         for v, (_, leg, mac) in zip(variables, curves, strict=True):
-            style.step_histogram(
+            step_histogram(
                 ax, v[key], bins, **style.trace(leg, settings.macs, mac, several)
             )
         if hist is not None:  # last and thinnest, over the others
-            style.step_density(
+            step_density(
                 ax,
                 hist["density"],
                 bins,
