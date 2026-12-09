@@ -110,7 +110,7 @@ def dot_plot(
                 x,
                 y,
                 linestyle="none",
-                marker=style.marker(settings.macs, m.mac),
+                marker=style.mac_marker(settings.macs, m.mac),
                 color=style.NEUTRAL,
                 markerfacecolor="none" if open_marker else style.NEUTRAL,
                 alpha=style.ALPHA,
@@ -139,11 +139,7 @@ def dot_plot(
                 label=hollow[1],
             )
         )
-    style.legend_below(
-        fig,
-        macs=[(m, None, style.marker(settings.macs, m)) for m in macs],
-        extra=extra,
-    )
+    style.legend_below(fig, macs=macs, all_macs=settings.macs, extra=extra)
     style.save(fig, out, name)
     return data.sources(*drawn)
 
@@ -174,9 +170,7 @@ def scaling(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     axes[len(names)].set_ylabel(r"Speedup")
     macs = [m for m in settings.macs if m in shown]
     style.legend_below(
-        fig,
-        backends=("cpu", "metal"),
-        macs=[(m, style.linestyle(settings.macs, m), None) for m in macs],
+        fig, backends=("cpu", "metal"), macs=macs, all_macs=settings.macs
     )
     style.save(fig, out, "scaling")
     return data.sources(*drawn)
@@ -187,11 +181,15 @@ def draw_scaling(
 ) -> None:
     """A Mac's wall times and speedups on one benchmark's column."""
     n, t_cpu, t_gpu = scaling_points(b, m)
-    ls = style.linestyle(settings.macs, m.mac)
-    line = {"linestyle": ls, "alpha": style.ALPHA, "marker": "o"}
-    top.loglog(n, t_cpu, color=style.CPU, lw=style.WIDTHS["cpu"], **line)
-    top.loglog(n, t_gpu, color=style.METAL, lw=style.WIDTHS["metal"], **line)
-    bottom.semilogx(n, t_cpu / t_gpu, color=style.NEUTRAL, **line)
+    top.loglog(n, t_cpu, **style.points("cpu", settings.macs, m.mac))
+    top.loglog(n, t_gpu, **style.points("metal", settings.macs, m.mac))
+    bottom.semilogx(
+        n,
+        t_cpu / t_gpu,
+        color=style.NEUTRAL,
+        marker=style.mac_marker(settings.macs, m.mac),
+        alpha=style.ALPHA,
+    )
 
 
 def scaling_points(b: Benchmark, m: MacRun) -> tuple[np.ndarray, ...]:

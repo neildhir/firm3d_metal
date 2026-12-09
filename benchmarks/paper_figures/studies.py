@@ -39,7 +39,19 @@ CURVE_POINTS = 400  # times of an outside-code loss curve, log-spaced
 CURVE_TMIN_S = 1.0e-6  # start of an outside-code loss curve [s]
 BAND_ALPHA = 0.12  # of the exact 95% bands behind the loss curves
 # the outside codes' traces, by label, after the CPU's and Metal's colours
-OTHER_COLOURS = ("#CC79A7", "#56B4E9", "#E69F00", "#000000")
+OTHER_COLOURS = (  # palette colours of the outside codes' traces, in order
+    style.PALETTE["Reddish Purple"],
+    style.PALETTE["Sky Blue"],
+    style.PALETTE["Orange"],
+    style.PALETTE["Black"],
+)
+# line styles of the outside-code traces, in the config's order: no two alike,
+# so that each trace reads without colour (Sky Blue and Orange share a grey)
+TRACE_STYLES = ("-", "--", "-.", ":", (0, (6, 1.5, 1, 1.5, 1, 1.5)), (0, (1, 2)))
+# in the convergence scans, a backend's marker beside its line style
+SCAN_MARKERS = {"cpu": "o", "metal": "s"}
+# in the convergence comparisons: a Metal run compared, or two CPU runs
+COMPARED_MARKERS = {"metal": "o", "cpu": "s"}
 TRACE_WIDTHS = (2.0, 0.5)  # widest and thinnest line of the outside traces [pt]
 OFF_SCAN_MARKERS = {"tol": "^", "table": "D", "nudge": "v"}
 
@@ -72,17 +84,17 @@ def draw_losses_vs_resolution(
     )
     for ax, (name, runs) in zip(axes, results.items(), strict=True):
         scan_tol = study.cases[name].scan_tol
-        for backend, colour in (("cpu", style.CPU), ("metal", style.METAL)):
-            mine = [r for r in runs.values() if r.spec.backend == backend]
+        for leg in ("cpu", "metal"):
+            mine = [r for r in runs.values() if r.spec.backend == leg]
             scan = sorted(
                 (r for r in mine if conv_report.is_scan(r.spec, scan_tol)),
                 key=lambda r: r.spec.resolution,
             )
-            draw_loss_points(ax, scan, colour, "o", scan=True)
+            draw_loss_points(ax, scan, leg, SCAN_MARKERS[leg], scan=True)
             for r in mine:
                 if not conv_report.is_scan(r.spec, scan_tol):
                     marker = OFF_SCAN_MARKERS[conv_report.off_scan_kind(r.spec)]
-                    draw_loss_points(ax, [r], colour, marker, scan=False)
+                    draw_loss_points(ax, [r], leg, marker, scan=False)
         resolutions = sorted({r.spec.resolution for r in runs.values()})
         ax.set_xscale("log", base=2)
         ax.set_xticks(resolutions, [str(n) for n in resolutions])
@@ -91,25 +103,37 @@ def draw_losses_vs_resolution(
         ax.set_title(names[name])
     axes[0].set_ylabel(r"Markers lost by $t_\mathrm{max}$ [\%]")
 
-    def entry(colour: str, marker: str, label: str, filled: bool = True) -> Line2D:
+    def off_scan(colour: str, marker: str, label: str) -> Line2D:
         return Line2D(
             [],
             [],
             color=colour,
             marker=marker,
-            markerfacecolor=colour if filled else "none",
-            linestyle="-" if filled else "none",
+            markerfacecolor="none",
+            linestyle="none",
             label=label,
         )
 
     style.legend_below(
         fig,
         extra=[
-            entry(style.CPU, "o", "CPU FP64, its interpolant"),
-            entry(style.METAL, "o", "Metal FP32, table of the exact field"),
-            entry(style.NEUTRAL, "^", "tighter tolerance", filled=False),
-            entry(style.METAL, "D", "Metal, table of the CPU's interpolant", False),
-            entry(style.METAL, "v", "Metal, starts nudged by FP32 roundoff", False),
+            Line2D(
+                [],
+                [],
+                marker=SCAN_MARKERS["cpu"],
+                label="CPU FP64, its interpolant",
+                **style.backend("cpu"),
+            ),
+            Line2D(
+                [],
+                [],
+                marker=SCAN_MARKERS["metal"],
+                label="Metal FP32, table of the exact field",
+                **style.backend("metal"),
+            ),
+            off_scan(style.NEUTRAL, "^", "tighter tolerance"),
+            off_scan(style.METAL, "D", "Metal, table of the CPU's interpolant"),
+            off_scan(style.METAL, "v", "Metal, starts nudged by FP32 roundoff"),
         ],
         ncols=2,
     )
@@ -117,9 +141,10 @@ def draw_losses_vs_resolution(
 
 
 def draw_loss_points(
-    ax: Axes, runs: list[conv_report.RunResult], colour: str, marker: str, scan: bool
+    ax: Axes, runs: list[conv_report.RunResult], leg: str, marker: str, scan: bool
 ) -> None:
-    """Runs' loss fractions [%] with their intervals, joined on a scan."""
+    """A backend's runs' loss fractions [%] with their intervals, joined in
+    its line style on a scan, open markers off it."""
     if not runs:
         return
     x = np.array([r.spec.resolution * conv_report.x_offset(r.spec, scan) for r in runs])
@@ -130,15 +155,17 @@ def draw_loss_points(
             for r, yi in zip(runs, y, strict=True)
         ]
     ).T
+    line = style.backend(leg)
+    if not scan:
+        line |= {"linestyle": "none"}
     ax.errorbar(
         x,
         y,
         yerr=err,
-        color=colour,
         marker=marker,
-        markerfacecolor=colour if scan else "none",
-        linestyle="-" if scan else "none",
+        markerfacecolor=line["color"] if scan else "none",
         alpha=style.ALPHA,
+        **line,
         capsize=1.5,
         elinewidth=0.8,
     )
@@ -173,13 +200,17 @@ def draw_convergence_comparisons(
             lo, hi = c.loss_change_ci
             if conv_report.is_floor(runs[spec.a], runs[spec.b]):
                 ax.axvspan(100 * lo, 100 * hi, color=style.NEUTRAL, alpha=0.15, lw=0)
-            metal = "metal" in (runs[spec.a].backend, runs[spec.b].backend)
+            leg = (
+                "metal"
+                if "metal" in (runs[spec.a].backend, runs[spec.b].backend)
+                else "cpu"
+            )
             ax.errorbar(
                 100 * c.loss_change,
                 i,
                 xerr=[[100 * (c.loss_change - lo)], [100 * (hi - c.loss_change)]],
-                color=style.METAL if metal else style.CPU,
-                marker="o",
+                color=style.BACKENDS[leg][1],
+                marker=COMPARED_MARKERS[leg],
                 capsize=1.5,
                 elinewidth=0.8,
             )
@@ -200,8 +231,20 @@ def draw_convergence_comparisons(
     style.legend_below(
         fig,
         extra=[
-            Line2D([], [], color=style.METAL, marker="o", label="a Metal run compared"),
-            Line2D([], [], color=style.CPU, marker="o", label="two CPU runs compared"),
+            Line2D(
+                [],
+                [],
+                color=style.METAL,
+                marker=COMPARED_MARKERS["metal"],
+                label="a Metal run compared",
+            ),
+            Line2D(
+                [],
+                [],
+                color=style.CPU,
+                marker=COMPARED_MARKERS["cpu"],
+                label="two CPU runs compared",
+            ),
             Patch(
                 color=style.NEUTRAL,
                 alpha=0.15,
@@ -223,7 +266,8 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
     )
     colours = trace_colours(s.traces)
-    # widest first, as style.WIDTHS, so that coinciding curves all show
+    styles = dict(zip(s.traces, TRACE_STYLES, strict=False))
+    # widest first, so that coinciding curves all show
     widths = dict(zip(s.traces, np.linspace(*TRACE_WIDTHS, len(s.traces)), strict=True))
     for ax, case in zip(axes, study.cases.values(), strict=True):
         traces = outside_report.load_case(folder, case).traces
@@ -238,6 +282,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
                 where="post",
                 color=colours[label],
                 lw=widths[label],
+                linestyle=styles[label],
                 alpha=style.ALPHA,
             )
             ax.fill_between(
@@ -256,7 +301,14 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     style.legend_below(
         fig,
         extra=[
-            Line2D([], [], color=colours[label], lw=widths[label], label=name)
+            Line2D(
+                [],
+                [],
+                color=colours[label],
+                lw=widths[label],
+                linestyle=styles[label],
+                label=name,
+            )
             for label, name in s.traces.items()
         ],
         ncols=3,
@@ -285,16 +337,9 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     suite = data.benchmark(s.benchmark, settings)
     tmax = suite.cfg.ensemble().tmax_s
     fig, (left, right) = style.figure(settings.layout, PANEL_IN + LEGEND_IN, ncols=2)
-    for leg, colour in (("cpu", style.CPU), ("metal", style.METAL)):
+    for leg in ("cpu", "metal"):
         times, lost = data.loss_curve(fresh[leg], tmax)
-        left.step(
-            times,
-            lost,
-            where="post",
-            color=colour,
-            lw=style.WIDTHS[leg],
-            alpha=style.ALPHA,
-        )
+        left.step(times, lost, where="post", **style.backend(leg), alpha=style.ALPHA)
     left.set_xscale("log")
     left.set_yscale("log")
     left.set_xlabel(r"Time [s]")

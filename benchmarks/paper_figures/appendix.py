@@ -69,7 +69,8 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
     style.legend_below(
         fig,
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
-        macs=[(m.mac, style.linestyle(settings.macs, m.mac), None) for m in b.macs],
+        macs=[m.mac for m in b.macs],  # marked on every scaling point
+        all_macs=settings.macs,
     )
     style.save(fig, out, name)
 
@@ -77,11 +78,13 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
 def draw_physics(ax: Axes, b: Benchmark, settings: Settings) -> bool:
     """The benchmark's physics check, by kind; whether CUDA's was drawn."""
     if b.cfg.kind in COLLISION_KINDS:
-        drew_cuda = collisions.draw_distributions([ax], b, settings, keys=("v",))
+        drew_cuda = collisions.draw_distributions(
+            [ax], b, settings, several=len(b.macs) > 1, keys=("v",)
+        )
         ax.set_title("", loc="left")
         return drew_cuda
     if any_lost(b):
-        drew_cuda = agreement.draw_loss_curves(ax, b, settings)
+        drew_cuda = agreement.draw_loss_curves(ax, b, settings, several=len(b.macs) > 1)
         ax.set_xlabel(r"Time [s]")
         ax.set_ylabel(r"Fraction lost")
         return drew_cuda
@@ -111,15 +114,11 @@ def draw_survivors(ax: Axes, b: Benchmark, settings: Settings) -> None:
     pooled = np.concatenate([e.radial for e in ends])
     bins = np.linspace(pooled.min(), pooled.max(), mp.DISTRIBUTION_BINS + 1)
     for (m, leg, _), e in zip(traces, ends, strict=True):
-        ax.hist(
+        style.step_histogram(
+            ax,
             e.radial,
-            bins=bins,
-            density=True,
-            histtype="step",
-            color=style.BACKENDS[leg][1],
-            lw=style.WIDTHS[leg],
-            linestyle=style.linestyle(settings.macs, m.mac),
-            alpha=style.ALPHA,
+            bins,
+            **style.trace(leg, settings.macs, m.mac, several=len(b.macs) > 1),
         )
     radial = sf.radial_name(b.cfg).replace("_", r"\_")
     ax.set_xlabel(radial[:1].upper() + radial[1:])

@@ -17,7 +17,9 @@ import yaml
 
 import make_paper_figures as mpf
 import make_plots as mp
-from paper_figures import data, latex, reference_cache, throughput
+from matplotlib.lines import Line2D
+
+from paper_figures import data, latex, reference_cache, style, throughput, vision
 from paper_figures import settings as paper_settings
 from tests.benchmarks.support import (
     N,
@@ -52,6 +54,12 @@ PDFS = (
 )
 CPU_WALL_SCALE = 7.0  # support.write_loss_run's default: CPU wall over GPU wall
 COMMIT = "0" * 40
+CREATED = "2026-12-09T12:00:00-08:00"  # when the synthetic runs were filed
+
+
+def results_dir(root: Path) -> Path:
+    """Where the synthetic runs are filed under root."""
+    return root / "results"
 
 
 def paper_config(tag: str = "neil") -> dict[str, Any]:
@@ -164,8 +172,8 @@ class TestMakePaperFigures(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        results = self.root / "results"
-        created = "2026-12-09T12:00:00-08:00"
+        results = results_dir(self.root)
+        created = CREATED
         write_loss_run(results / LOSS, "run-loss", created=created)
         write_collision_run(results / COLLISIONS, "run-coll", created=created)
         write_conservation_run(
@@ -236,6 +244,61 @@ class TestMakePaperFigures(unittest.TestCase):
     def test_a_mac_not_in_the_config_stops_the_figures(self) -> None:
         with self.assertRaisesRegex(ValueError, "no Mac in the paper's config"):
             draw(self.root, paper_config(tag="someone-else"))
+
+
+class TestColourVision(unittest.TestCase):
+    """For colour-blind readers: the figures use only the Okabe-Ito palette
+    and never tell two things apart by colour alone."""
+
+    def test_every_figure_draws_in_palette_colours_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_loss_run(results_dir(root) / LOSS, "run-loss", created=CREATED)
+            write_collision_run(
+                results_dir(root) / COLLISIONS, "run-coll", created=CREATED
+            )
+            write_conservation_run(
+                results_dir(root) / CONSERVATION, "run-cons", created=CREATED
+            )
+            write_study(root)
+            link_real_studies(root)
+            write_fresh_sample(root)
+            used: dict[str, set[str]] = {}
+            save = style.save
+
+            def recording_save(fig: Any, out: Path, name: str) -> Path:
+                used[name] = style.data_colours(fig)
+                return save(fig, out, name)
+
+            with mock.patch.object(style, "save", recording_save):
+                draw(root, paper_config())
+        palette = {c.lower() for c in style.PALETTE.values()}
+        self.assertGreater(len(used), 10)
+        for name, colours in used.items():
+            self.assertLessEqual(colours, palette, f"{name}: {colours - palette}")
+
+    def test_legend_entries_differing_only_in_colour_are_refused(self) -> None:
+        a = Line2D([], [], color=style.CPU, linestyle="-", label="a")
+        b = Line2D([], [], color=style.METAL, linestyle="-", label="b")
+        with self.assertRaisesRegex(ValueError, "differ only in colour"):
+            style.check_distinct_without_colour([a, b])
+        dashed = Line2D([], [], color=style.METAL, linestyle="--", label="c")
+        style.check_distinct_without_colour([a, dashed])
+
+    def test_white_and_black_survive_every_deficiency(self) -> None:
+        for kind in vision.DEFICIENCIES:
+            # Machado's rows sum to 1 within 1e-6: white maps to white to 1e-3
+            np.testing.assert_allclose(
+                vision.simulate(np.ones(3), kind), np.ones(3), atol=1e-3, err_msg=kind
+            )
+            np.testing.assert_allclose(
+                vision.simulate(np.zeros(3), kind), np.zeros(3), atol=1e-12
+            )
+
+    def test_achromatopsia_sees_greys(self) -> None:
+        for colour in style.PALETTE.values():
+            seen = vision.simulate(vision.hex_rgb(colour), "achromatopsia")
+            self.assertAlmostEqual(float(np.ptp(seen)), 0.0, places=12, msg=colour)
 
 
 class TestSettings(unittest.TestCase):

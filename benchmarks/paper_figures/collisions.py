@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 
 import make_plots as mp
 from paper_figures import data, reference_cache, style
-from paper_figures.agreement import Interval, record
+from paper_figures.agreement import Interval, draw_forest, record
 from paper_figures.data import Benchmark, MacRun
 from paper_figures.settings import Settings
 from tooling.analysis import collision_stats as cs
@@ -34,14 +34,18 @@ def collisions(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     fig = plt.figure(figsize=(settings.layout.text_width_in, HEIGHT_IN))
     axes = fig.subplot_mosaic([list(VARIABLES), ["shift"] * len(VARIABLES)])
     dist = data.benchmark(settings.figures.collision_distributions, settings)
-    with_cuda = draw_distributions([axes[k] for k in VARIABLES], dist, settings)
+    macs = [m.mac for m in dist.macs]
+    several = len(macs) > 1
+    with_cuda = draw_distributions(
+        [axes[k] for k in VARIABLES], dist, settings, several
+    )
     shifts = [data.benchmark(n, settings) for n in settings.figures.collision_shifts]
     legend = draw_shifts(axes["shift"], shifts, settings)
-    macs = [m.mac for m in dist.macs]
     style.legend_below(
         fig,
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
-        macs=[(m, style.linestyle(settings.macs, m), None) for m in macs],
+        macs=macs if several else (),
+        all_macs=settings.macs,
         extra=legend,
         ncols=3,
     )
@@ -53,17 +57,18 @@ def draw_distributions(
     axes: list[Axes],
     b: Benchmark,
     settings: Settings,
+    several: bool,
     keys: tuple[str, ...] = tuple(VARIABLES),
 ) -> bool:
     """Histograms of each variable (keys) over each trace's confined
-    particles, one axes each; whether CUDA's trace was drawn."""
+    particles, one axes each, Macs marked if several are shown; whether
+    CUDA's trace was drawn."""
     tmax, v0 = b.cfg.ensemble().tmax_s, b.cfg.particle.velocity
-    curves = []  # (final states, backend, line style)
+    curves = []  # (final states, backend, Mac)
     for m in b.macs:
-        ls = style.linestyle(settings.macs, m.mac)
         curves += [
-            (data.final_states(m, "cpu"), "cpu", ls),
-            (data.final_states(m, "metal"), "metal", ls),
+            (data.final_states(m, "cpu"), "cpu", m.mac),
+            (data.final_states(m, "metal"), "metal", m.mac),
         ]
     variables = [confined_variables(states, tmax, v0) for states, _, _ in curves]
     drew_cuda = False
@@ -86,23 +91,16 @@ def draw_distributions(
             if hist is None
             else hist["edges"]
         )
-        for v, (_, leg, ls) in zip(variables, curves, strict=True):
-            ax.hist(
-                v[key],
-                bins=bins,
-                density=True,
-                histtype="step",
-                color=style.BACKENDS[leg][1],
-                lw=style.WIDTHS[leg],
-                linestyle=ls,
-                alpha=style.ALPHA,
+        for v, (_, leg, mac) in zip(variables, curves, strict=True):
+            style.step_histogram(
+                ax, v[key], bins, **style.trace(leg, settings.macs, mac, several)
             )
         if hist is not None:  # last and thinnest, over the others
-            ax.stairs(
+            style.step_density(
+                ax,
                 hist["density"],
                 bins,
-                color=style.CUDA,
-                lw=style.WIDTHS["cuda"],
+                **style.backend("cuda"),
                 alpha=style.ALPHA,
             )
             drew_cuda = True
@@ -123,38 +121,14 @@ def draw_shifts(ax: Axes, benches: list[Benchmark], settings: Settings) -> list[
     """Paired shift in mean v/v0, with its interval, per benchmark; the
     legend's handles."""
     study = cuda_100k_shifts(settings)
-    legend: dict[str, Line2D] = {}
-    for y, b in enumerate(benches):
-        found = shifts(b, settings) + study.get(b.name, [])
-        offsets = np.linspace(-0.25, 0.25, len(found)) if len(found) > 1 else [0.0]
-        for dy, iv in zip(offsets, found, strict=True):
-            lo, hi = iv.ci
-            ax.errorbar(
-                SHIFT_SCALE * iv.change,
-                y + dy,
-                xerr=[
-                    [SHIFT_SCALE * (iv.change - lo)],
-                    [SHIFT_SCALE * (hi - iv.change)],
-                ],
-                fmt=iv.marker,
-                color=iv.color,
-                capsize=1.5,
-                elinewidth=0.8,
-            )
-            legend.setdefault(
-                iv.label,
-                Line2D([], [], color=iv.color, marker=iv.marker, label=iv.label),
-            )
-    ax.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
+    rows = [shifts(b, settings) + study.get(b.name, []) for b in benches]
+    handles = draw_forest(ax, rows, SHIFT_SCALE)
     ax.set_yticks(range(len(benches)), [settings.short_name(b.name) for b in benches])
-    ax.set_ylim(len(benches) - 0.5, -0.5)
-    ax.tick_params(axis="y", length=0)
-    ax.grid(axis="y", visible=False)
     ax.set_xlabel(
         r"Shift in mean $v/v_0$ at $t_\mathrm{max}$, first named minus second "
         r"[$10^{-4}$]"
     )
-    return list(legend.values())
+    return handles
 
 
 def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
@@ -169,7 +143,7 @@ def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
                 cs.compare(cpu, metal, tmax, v0),
                 f"Metal ({m.mac.label}) vs CPU",
                 style.METAL,
-                style.marker(settings.macs, m.mac),
+                style.mac_marker(settings.macs, m.mac),
             )
         )
     n = b.cfg.ensemble().nparticles
