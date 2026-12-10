@@ -1,12 +1,13 @@
 """Throughput figures: the speedup of every benchmark, wall time against
 ensemble size, and the Metal wall time of each Mac."""
 
-from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
 import make_plots as mp
 from paper_figures import data, style
@@ -14,9 +15,15 @@ from paper_figures.data import Benchmark, MacRun
 from paper_figures.settings import Settings
 from tooling.plotting import conservation as cons
 
-CAPPED_LABEL = "hollow: CPU on fewer MPI ranks than cores (memory cap)"
+CAPPED_MARK = r"$^\dagger$"  # on a speedup whose CPU leg ran on fewer ranks than cores
+CAPPED_LABEL = CAPPED_MARK + r"\,CPU on fewer MPI ranks than cores (memory cap)"
 ROW_IN = 0.16  # height of one row of the dot plots [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
+SPEEDUP_XLABEL = r"Speedup, CPU wall time / Metal wall time"
+BAR_IN = 0.11  # thickness of one Mac's speedup bar [in]
+BAR_GAP_IN = 0.06  # space between two benchmarks' bars [in]
+VALUE_PAD = 0.01  # gap between a bar's end and its value, fraction of the x range
+VALUE_ROOM = 1.12  # the x axis reaches this factor past the longest bar, for its value
 
 
 def speedup(b: Benchmark, m: MacRun) -> float | None:
@@ -43,16 +50,75 @@ def grouped_rows(settings: Settings) -> list[tuple[str, str | None]]:
 
 
 def speedup_overview(settings: Settings, out: Path) -> list[dict[str, str | None]]:
-    """Every suite benchmark's speedup, one marker per Mac, grouped."""
-    return dot_plot(
-        settings,
-        out,
-        "speedup_overview",
-        value=speedup,
-        xlabel=r"Speedup, CPU wall time / Metal wall time",
-        reference=1.0,
-        hollow=(cpu_capped, CAPPED_LABEL),
+    """Every suite benchmark's speedup as a bar, one per Mac, grouped, each
+    labelled with its value; a dagger marks a capped CPU leg.
+
+    The x axis is linear, so a bar's length is in proportion to its speedup.
+
+    One Mac's bars are solid; with several, each Mac's has its hatching
+    (style.mac_hatch) and the legend names them.
+    """
+    rows = grouped_rows(settings)
+    drawn = [data.benchmark(n, settings) for _, n in rows if n is not None]
+    bars = {  # benchmark -> Mac -> (speedup, CPU leg capped)
+        b.name: {
+            m.mac: (s, cpu_capped(b, m))
+            for m in b.macs
+            if (s := speedup(b, m)) is not None
+        }
+        for b in drawn
+    }
+    macs = [m for m in settings.macs if any(m in v for v in bars.values())]
+    capped = any(c for v in bars.values() for _, c in v.values())
+    legend = len(macs) > 1 or capped
+    row_in = len(macs) * BAR_IN + BAR_GAP_IN
+    fig, (ax,) = style.figure(
+        settings.layout, row_in * len(rows) + (LEGEND_IN if legend else 0.0)
     )
+    height = BAR_IN / row_in  # one bar, in rows
+    xmax = max(x for v in bars.values() for x, _ in v.values()) * VALUE_ROOM
+    for y, (_, bench) in enumerate(rows):
+        if bench is None:
+            continue
+        for i, mac in enumerate(macs):
+            if mac not in bars[bench]:
+                continue
+            x, cpu_short = bars[bench][mac]
+            centre = y - height * len(macs) / 2 + (i + 0.5) * height
+            hatch = style.mac_hatch(settings.macs, mac)
+            draw_speedup_bar(ax, centre, height, x, cpu_short, hatch, VALUE_PAD * xmax)
+    ax.set_xlim(0.0, xmax)
+    benchmark_rows(ax, rows)
+    ax.set_xlabel(SPEEDUP_XLABEL)
+    if legend:
+        handles: list[Artist] = []
+        if len(macs) > 1:
+            handles += [
+                Patch(
+                    label=m.label,
+                    **style.bar_look(style.METAL, style.mac_hatch(settings.macs, m)),
+                )
+                for m in macs
+            ]
+        if capped:
+            handles.append(Line2D([], [], linestyle="none", label=CAPPED_LABEL))
+        style.legend_below(fig, extra=handles)
+    style.save(fig, out, "speedup_overview")
+    return data.sources(*drawn)
+
+
+def draw_speedup_bar(
+    ax: Axes, y: float, height: float, x: float, capped: bool, hatch: str, pad: float
+) -> None:
+    """A Metal speedup x as a bar from 0, centred on y, its value pad past
+    its end."""
+    ax.barh(y, x, height=height, **style.bar_look(style.METAL, hatch))
+    text = (
+        (f"{x:.0f}" if x >= 10 else f"{x:.1f}")
+        + r"$\times$"
+        + (CAPPED_MARK if capped else "")
+    )
+    ax.text(x + pad, y, text, ha="left", va="center", fontsize="small")
 
 
 def cpu_capped(b: Benchmark, m: MacRun) -> bool:
@@ -62,86 +128,45 @@ def cpu_capped(b: Benchmark, m: MacRun) -> bool:
 
 
 def metal_by_mac(settings: Settings, out: Path) -> list[dict[str, str | None]]:
-    """Each benchmark's Metal wall time on its validation ensemble, per Mac."""
-    return dot_plot(
-        settings,
-        out,
-        "metal_by_mac",
-        value=lambda b, m: (
-            None
-            if b.cfg.kind == "conservation"
-            else m.run.metal["validation"]["wall_s"]
-        ),
-        xlabel=r"Metal wall time [s]",
-        reference=None,
-        hollow=None,
-    )
-
-
-def dot_plot(
-    settings: Settings,
-    out: Path,
-    name: str,
-    value: Callable[[Benchmark, MacRun], float | None],
-    xlabel: str,
-    reference: float | None,
-    hollow: tuple[Callable[[Benchmark, MacRun], bool], str] | None,
-) -> list[dict[str, str | None]]:
-    """One row per benchmark, grouped, one marker per Mac, log x.
-
-    value(benchmark, mac_run) gives a marker's x, or None to leave it out;
-    hollow, if given, is (which markers to draw hollow, legend text for them).
-    """
+    """Each benchmark's Metal wall time on its validation ensemble, one marker
+    per Mac, grouped, log x."""
     rows = grouped_rows(settings)
     fig, (ax,) = style.figure(settings.layout, ROW_IN * len(rows) + LEGEND_IN)
-    drawn, shown, any_hollow = [], set(), False
+    drawn, shown = [], set()
     for y, (_, bench) in enumerate(rows):
         if bench is None:
             continue
         b = data.benchmark(bench, settings)
         drawn.append(b)
+        if b.cfg.kind == "conservation":
+            continue
         for m in b.macs:
-            x = value(b, m)
-            if x is None:
-                continue
-            open_marker = hollow is not None and hollow[0](b, m)
-            any_hollow |= open_marker
             ax.plot(
-                x,
+                m.run.metal["validation"]["wall_s"],
                 y,
                 linestyle="none",
                 marker=style.mac_marker(settings.macs, m.mac),
                 color=style.NEUTRAL,
-                markerfacecolor="none" if open_marker else style.NEUTRAL,
                 alpha=style.ALPHA,
             )
             shown.add(m.mac)
-    if reference is not None:
-        ax.axvline(reference, color=style.NEUTRAL, linewidth=0.6)
     ax.set_xscale("log")
+    benchmark_rows(ax, rows)
+    ax.set_xlabel(r"Metal wall time [s]")
+    macs = [m for m in settings.macs if m in shown]
+    style.legend_below(fig, macs=macs, all_macs=settings.macs)
+    style.save(fig, out, "metal_by_mac")
+    return data.sources(*drawn)
+
+
+def benchmark_rows(ax: Axes, rows: list[tuple[str, str | None]]) -> None:
+    """The y axis of grouped_rows: one row each, top to bottom, group
+    headings in bold."""
     labels = [label if b else rf"\textbf{{{label}}}" for label, b in rows]
     ax.set_yticks(range(len(rows)), labels)
     ax.set_ylim(len(rows) - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel(xlabel)
-    macs = [m for m in settings.macs if m in shown]
-    extra = []
-    if hollow is not None and any_hollow:
-        extra.append(
-            Line2D(
-                [],
-                [],
-                linestyle="none",
-                marker="o",
-                color=style.NEUTRAL,
-                markerfacecolor="none",
-                label=hollow[1],
-            )
-        )
-    style.legend_below(fig, macs=macs, all_macs=settings.macs, extra=extra)
-    style.save(fig, out, name)
-    return data.sources(*drawn)
 
 
 def scaling(settings: Settings, out: Path) -> list[dict[str, str | None]]:

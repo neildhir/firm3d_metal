@@ -358,6 +358,87 @@ class TestColourVision(unittest.TestCase):
             self.assertAlmostEqual(float(np.ptp(seen)), 0.0, places=12, msg=colour)
 
 
+class TestSpeedupOverview(unittest.TestCase):
+    """Figure 1: a bar from 1 per benchmark and Mac, its value printed at
+    its end; ready for more Macs than the paper has so far."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        results = results_dir(self.root)
+        write_loss_run(results / LOSS, "run-loss", created=CREATED)
+        write_collision_run(results / COLLISIONS, "run-coll", created=CREATED)
+        write_conservation_run(
+            results / CONSERVATION, "run-cons", created=CREATED, mpi_ranks=8
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def overview(self, config: dict[str, Any]) -> tuple[Any, paper_settings.Settings]:
+        """The speedup figure of config's Macs, unsaved, and its settings."""
+        path = self.root / "paper.yaml"
+        path.write_text(yaml.safe_dump(config))
+        settings = paper_settings.load(path)
+        figures: dict[str, Any] = {}
+        with (
+            mock.patch.object(mp, "RESULTS_DIR", results_dir(self.root)),
+            mock.patch.object(mp, "BENCH_DIR", self.root),
+            mock.patch.object(
+                style, "save", lambda fig, out, name: figures.setdefault(name, fig)
+            ),
+        ):
+            throughput.speedup_overview(settings, self.root)
+        return figures["speedup_overview"], settings
+
+    def test_one_mac_draws_solid_labelled_bars_and_no_mac_legend(self) -> None:
+        fig, _ = self.overview(paper_config())
+        (ax,) = fig.axes
+        bars = ax.patches
+        self.assertEqual(len(bars), 3)  # one per benchmark
+        self.assertEqual({b.get_hatch() for b in bars}, {None})
+        self.assertTrue(all(b.get_x() == 0.0 for b in bars))  # linear, from 0
+        texts = [t.get_text() for t in ax.texts]
+        self.assertIn(f"{CPU_WALL_SCALE:.1f}$\\times$", texts)
+        # the conservation run's CPU leg ran on 8 of 10 cores: daggered
+        self.assertEqual(sum(t.endswith(throughput.CAPPED_MARK) for t in texts), 1)
+        (legend,) = fig.legends
+        self.assertEqual(
+            [t.get_text() for t in legend.get_texts()], [throughput.CAPPED_LABEL]
+        )
+
+    def test_several_macs_get_a_hatched_bar_each_and_a_legend(self) -> None:
+        pro = machine_record(chip="Apple M4 Pro", gpu_cores=20, cpu_cores=14)
+        write_loss_run(
+            results_dir(self.root) / LOSS,
+            "run-loss-pro",
+            created=CREATED,
+            machine=pro,
+            cpu_wall_scale=20.0,
+        )
+        config = paper_config()
+        second = {"number": 2, "tag": "neil"}
+        config["machines"].append(
+            second | {k: pro[k] for k in paper_settings.HARDWARE_KEYS}
+        )
+        fig, settings = self.overview(config)
+        (ax,) = fig.axes
+        row = [n for _, n in throughput.grouped_rows(settings)].index(LOSS)
+        loss = [
+            b for b in ax.patches if abs(b.get_y() + b.get_height() / 2 - row) < 0.5
+        ]
+        self.assertEqual(len(loss), 2)
+        self.assertEqual(
+            [b.get_hatch() for b in sorted(loss, key=lambda b: b.get_y())],
+            [None, style.MAC_HATCHES[1]],
+        )
+        self.assertIn("20$\\times$", [t.get_text() for t in ax.texts])
+        (legend,) = fig.legends
+        labels = [t.get_text() for t in legend.get_texts()]
+        self.assertEqual(labels[:2], [m.label for m in settings.macs])
+        self.assertIn(throughput.CAPPED_LABEL, labels)
+
+
 class TestLossAgreement(unittest.TestCase):
     def test_a_benchmark_without_a_comparison_leaves_its_row_empty(self) -> None:
         settings = paper_settings.load(mp.BENCH_DIR / "paper_figures" / "config.yaml")
