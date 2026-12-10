@@ -19,7 +19,7 @@ off (2026-12-01 and 02, 1,000 alphas, standard error about 4e-5):
 | --- | --- | --- |
 | 1e-6 | −4.2e-3 | −4.9e-3 |
 | 1e-7 | −2.1e-4 | −2.0e-5 |
-| 1e-8 | −5.8e-5 | +1.6e-4 (float32's floor) |
+| 1e-8 | −5.8e-5 | +1.6e-4 (the Float32 (FP32) floor) |
 
 At 1e-7 the CPU still loses 2.1e-4 v0, about the half-width of the paired
 interval below (2.5e-4), so it would bias the comparison by as much as it

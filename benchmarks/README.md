@@ -1,7 +1,7 @@
 # CPU vs Metal GPU tracing benchmarks
 
-FIRM3D's production MPI CPU tracer (float64) against the new Metal GPU
-backend (float32), on Apple-Silicon Macs and on identical physics. Each
+FIRM3D's production MPI CPU tracer, in Float64 (FP64), against the new Metal GPU
+backend, in Float32 (FP32), on Apple-Silicon Macs and on identical physics. Each
 benchmark asks two questions: how much faster is the GPU than all CPU
 cores of the same Mac combined, and is its physics output the same? Runs
 from every contributor's Mac are filed here and plotted together.
@@ -134,8 +134,8 @@ tracer as the baseline until upstream firm3d adopts the change.
 | [Upstream's Cartesian collisional example, tight tolerance](suite/upstream-cartesian-collisional-tight/README.md) | the same, with energy-conserving tolerances |
 | [Upstream's Boozer trajectory example](suite/upstream-boozer-trajectories/README.md) | speed and loss statistics, trajectories saved |
 | [Upstream's Cartesian trajectory example](suite/upstream-cartesian-trajectories/README.md) | speed and loss statistics, trajectories saved, coil field |
-| [Upstream's Boozer trajectory example, float32 tolerance](suite/upstream-boozer-trajectories-float32-tol/README.md) | the same, Metal at 1e-7 |
-| [Upstream's Cartesian trajectory example, float32 tolerance](suite/upstream-cartesian-trajectories-float32-tol/README.md) | the same, Metal at 1e-7 |
+| [Upstream's Boozer trajectory example, single-precision tolerance](suite/upstream-boozer-trajectories-float32-tol/README.md) | the same, Metal at 1e-7 |
+| [Upstream's Cartesian trajectory example, single-precision tolerance](suite/upstream-cartesian-trajectories-float32-tol/README.md) | the same, Metal at 1e-7 |
 
 The upstream ones copy the workloads of upstream firm3d's GPU examples, all
 nine of them: the seven its GPU CI runs as regression tests, so that Metal is
@@ -150,7 +150,7 @@ Studies go deeper on one question than a benchmark, outside
 
 | Study | Question |
 | --- | --- |
-| [Loss convergence](studies/loss-convergence/README.md) | which error source (field resolution, tolerance, float32) sets the CPU-vs-GPU loss difference |
+| [Loss convergence](studies/loss-convergence/README.md) | which error source (field resolution, tolerance, FP32) sets the CPU-vs-GPU loss difference |
 | [Outside code](studies/outside-code/README.md) | does a code sharing none of FIRM3D's code (SIMPLE, then ASCOT5) lose the same markers |
 | [saw-nok fresh sample](studies/saw-nok-fresh-sample/README.md) | is upstream-saw-nok's CPU-vs-GPU loss difference sample scatter (20,000 other alphas) |
 | [CUDA at 100k](studies/cuda-100k/README.md) | does Metal lose the same alphas as upstream's CUDA runs, all 100,000 of them (GPU only) |
@@ -300,7 +300,7 @@ No GitHub account? Zip the run folders and send them to the maintainer.
   machine, not noise, which is why the chassis is in the label.
 - **The run-time sanity check catches broken installs, not subtle
   physics.** It compares CPU and GPU loosely (loss counts within 3σ;
-  conservation drifts within 10× where float32 resolves the tolerance).
+  conservation drifts within 10× where FP32 resolves the tolerance).
   Claims about physics rest on each benchmark page's own comparisons.
 - **Comparability is enforced.** Every run records the fingerprint of its
   workload (the config, but for its `execution` section, which says how

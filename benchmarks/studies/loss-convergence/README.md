@@ -8,7 +8,7 @@ error sources:
 
 - **(a)** the CPU's field interpolant, against the exact field;
 - **(b)** the GPU's tricubic table, against the exact field;
-- **(c)** float32 against float64 (and the two integrators' own
+- **(c)** Float32 (FP32) against Float64 (FP64) (and the two integrators' own
   implementations of Dormand–Prince 5(4));
 - **(d)** the ODE tolerance.
 
@@ -25,8 +25,8 @@ loss statistics. A check against a code other than FIRM3D is planned in
 the size of the chaotic floor, and 48³ is converged** for the loss
 statistics, for both backends. In detail:
 
-- **The floor is what a float32 roundoff does.** Raising every
-  marker's starting s by two float32 ulps changes the fate of 3
+- **The floor is what a FP32 roundoff does.** Raising every
+  marker's starting s by two FP32 ulps changes the fate of 3
   of ~45 lost Wistell-A markers (5,000 traced), of 75–89 of ~630
   (50,000 traced), and of 715 of ~1,030 in upstream-boozer-vacuum,
   whose losses are mostly chaotic. Any change to the numerics
@@ -41,7 +41,7 @@ statistics, for both backends. In detail:
   at 64³. In upstream-boozer-vacuum every table from 15³ to 64³ is
   within ±2.5% of 64³, against a floor of −3%.
 - **The CPU's interpolant and the GPU's table are one function**, as
-  the design below argues: at 48³ they differ by 5e-7 of |B| (float32
+  the design below argues: at 48³ they differ by 5e-7 of |B| (FP32
   rounding of the table), a table sampled from the CPU interpolant
   gives the same fates and loss times as one sampled from the exact
   field, and the study's runs of the suite's settings reproduce the
@@ -63,7 +63,7 @@ statistics, for both backends. In detail:
   discordant).
 - **The field error is small and falls as expected:** the largest
   |B| error of the 48³ table is 2e-5 of |B| (rms 1.2e-6), of ∇|B|
-  1.5e-4; at 64³ and above |B| reaches float32 rounding (rms 1.5e-7
+  1.5e-4; at 64³ and above |B| reaches FP32 rounding (rms 1.5e-7
   to 2e-7).
 
 What the study cannot exclude: a common error of every FIRM3D trace
@@ -91,7 +91,7 @@ nudged starts.*
 ![Field error of the GPU table](results/2026-12-05_Mac16-1_M4-10gpu/plots/field_error.png)
 
 *Largest error of each Metal table against the exact field at 20,000
-random points, as the kernel interpolates it in float32, scaled by the
+random points, as the kernel interpolates it in FP32, scaled by the
 largest value: |B| and the worst component of ∇|B|.*
 
 ### Numbers
@@ -162,9 +162,9 @@ with its exact 95% interval.
   also traces the first 50,000 markers of the same ensemble (about
   630 lost), at 24³, 48³ and 80³ and at tolerance 1e-7.
 - **The floor.** The GPU with every marker's starting s raised by
-  2.4e-7 (about two float32 ulps). Orbits near the loss boundary are
+  2.4e-7 (about two FP32 ulps). Orbits near the loss boundary are
   chaotic, so any perturbation flips some fates; this run measures how
-  many a perturbation the size of float32 roundoff flips, and every
+  many a perturbation the size of FP32 roundoff flips, and every
   other comparison is read against it.
 - **Field error.** Each GPU run also evaluates its table, with the
   Metal kernel's own interpolation, at 20,000 random points (s in
@@ -179,7 +179,7 @@ same resolution: both are piecewise Lagrange cubics on the same
 interpolation). So (a) and (b) are one discretisation, measured once on
 the GPU (cheap) and checked once on the CPU, and a table sampled from
 the CPU's interpolant equals one sampled from the exact field up to
-float32 rounding of the node values.
+FP32 rounding of the node values.
 
 ## Running it
 

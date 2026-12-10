@@ -18,10 +18,10 @@ and Cartesian collisional examples. Each case is set up as follows:
   reference run's 100,000 particles. Before tracing, the run checks that its
   starts are the reference's: Boozer positions bitwise, Cartesian ones
   (mapped from Boozer births) to 1e-12, and the parallel speeds within one
-  float64 spacing of the speed.
+  Float64 (FP64) spacing of the speed.
 - **Field, table, particle, tolerance and tracing time:** the benchmark's own
   ([its config.yaml](../../suite/)).
-- **Precision:** Metal traces once, in float32.
+- **Precision:** Metal traces once, in Float32 (FP32).
 
 The report then compares Metal particle by particle with the CUDA double
 and single traces of the same particles, as the suite's physics check does.
@@ -49,7 +49,7 @@ tables are in
 from suite version 4. The earlier
 [results/2026-12-08_Mac16-1_M4-10gpu](results/2026-12-08_Mac16-1_M4-10gpu/summary.md)
 is the same study at version 3, where Metal's survivors stopped at tmax
-rounded to float32, just short of it: the collisionless results are the
+rounded to FP32, just short of it: the collisionless results are the
 same, and the collisional distributions differ in the fourth significant
 figure.
 

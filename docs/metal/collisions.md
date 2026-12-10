@@ -1,6 +1,6 @@
 # Coulomb collisions on the Metal backend
 
-Status: design approved 2026-12-01; the float32 measurement (below), the
+Status: design approved 2026-12-01; the Float32 (FP32) measurement (below), the
 Boozer kernel and wrapper, the tests, and the benchmark kind
 (`benchmarks/suite/upstream-boozer-collisional/config.yaml`) done the same day.
 Cartesian collisions followed on 2026-12-03, reusing everything here: as
@@ -46,18 +46,18 @@ collisions have no single-precision path at all. Metal has no FP64.
 Float32 breaks in two specific places, neither fundamental.
 
 **Under- and overflow of SI constant combinations.** q_a^2 q_b^2 is about
-7e-76 and q_b^2 about 3e-38, at or below float32's smallest normal number
+7e-76 and q_b^2 about 3e-38, at or below FP32's smallest normal number
 (1.2e-38). The host therefore precomputes every species' constant
 combinations in double and passes them in rounded once:
 q_a^2 q_b^2 / (4 pi eps0^2 m_a^2) (about 0.015 for alphas on deuterium),
 q_b^2 / eps0 for the Debye length, |q_a q_b| / (4 pi eps0 m_r) and
 hbar / (2 m_r) for the impact parameters, and m_a / T_b scalings. Everything
-the kernel then forms lies well inside float32's range: Gamma about 3e19
+the kernel then forms lies well inside FP32's range: Gamma about 3e19
 m^3/s^4, D_par about 1e12 m^2/s^3, nu_D about 0.03 /s for the benchmark's
 alphas.
 
 **Accumulation of the kick in v.** Per 0.5 us orbit step the kick moves v
-by about 800 m/s of diffusion and 16 m/s of drag, against float32's spacing
+by about 800 m/s of diffusion and 16 m/s of drag, against FP32's spacing
 of 1 m/s at v = 1.3e7 m/s. How the increment is added decides whether the
 rounding averages out (see the measurement below): the kernel sums each
 increment first, then adds it to the state once.
@@ -65,7 +65,7 @@ increment first, then adds it to the state once.
 ## Measurement (2026-12-01)
 
 `collisions_float32.py`, in this folder, ports the kick to numpy in double
-and in float32 with the precomputed constants. The double port matches
+and in FP32 with the precomputed constants. The double port matches
 `firm3dpp.compute_collision_coefficients` to 4.9e-7 relative, which is the
 C++'s linear interpolation of the profiles. Both are driven by the same
 Gaussian increments through 20,000 steps of 0.5 us, which is 10 ms. The
@@ -73,45 +73,45 @@ Gaussian increments through 20,000 steps of 0.5 us, which is 10 ms. The
 the backgrounds of the benchmark below. No step needs sub-cycling. Run
 from the repository root, it takes 45 s.
 
-The float32 coefficients themselves are good. Median relative errors are
+The FP32 coefficients themselves are good. Median relative errors are
 2e-6 (D_par), 2e-5 (dD_par/dv), 1e-7 (nu_D) and 2e-6 (K). The worst case
 is 3e-4 for K, where the drag and diffusion parts of K partly cancel.
 Substituted one at a time into the double trace, they move v by 5e-8 of
 v0 over 10 ms.
 
-The float32 step is what matters. In 10 ms the alphas slow by 7.6% on
+The FP32 step is what matters. In 10 ms the alphas slow by 7.6% on
 average, and the speed spreads by 1.0% of v0 about its mean on each birth
 surface (5.6% across all surfaces, mostly from the slowing differing
 between them). Against that:
 
-| float32 kick | v: rms drift / v0 | v: mean bias / v0 | xi: rms drift |
+| FP32 kick | v: rms drift / v0 | v: mean bias / v0 | xi: rms drift |
 | --- | --- | --- | --- |
 | summed term by term, as `collisions.h` writes it | 1.5e-4 | +2.6e-6 | 3.4e-4 |
 | increment summed first, then added | 3.0e-6 | -5.5e-9 | 1.8e-6 |
 
 Term by term, the drift grows linearly in time, with a sign of its own
-for each particle. A float32 v always lies on its own grid (1 m/s here).
+for each particle. A FP32 v always lies on its own grid (1 m/s here).
 The drag increment K h is nearly constant for a given particle, so
 `v + K h` rounds the same way every step: about 0.3 m/s rms per step,
 summed over 20,000 steps. The diffusion term, added afterwards, can't
 undo that. Summed first, the increment is dominated by the random
 diffusion term, so its rounding is random too. What is left is a random
-walk of 0.4 m/s per step: the floor set by storing the state in float32.
-A double trace whose state is rounded to float32 after every step drifts
+walk of 0.4 m/s per step: the floor set by storing the state in FP32.
+A double trace whose state is rounded to FP32 after every step drifts
 by the same amount.
 
-So float32 suffices, with the increments summed first. The leftover 3e-6
+So FP32 suffices, with the increments summed first. The leftover 3e-6
 of v0 is 3e-4 of the diffusion being resolved, and 1.8e-6 in xi against a
 spread of 0.58. Double-single arithmetic isn't needed at this step size.
 Carrying v as two floats (compensated summation) does remove even the
 floor; tested, it leaves only the 0.4 m/s from rounding v0 at birth. It
 stays in reserve for regimes where the diffusion per step falls below
-float32's spacing: increment-first then loses its random rounding, and the
+FP32's spacing: increment-first then loses its random rounding, and the
 term-by-term failure returns. A run with only drag in it is one such case.
 
 In the kernel, the state between kicks is (s, theta, zeta, v_par) plus mu,
 not v. Each kick reconstructs v from v_par, mu and |B|, and writes back
-v_par and mu. That reconstruction already moves v off its float32 grid,
+v_par and mu. That reconstruction already moves v off its FP32 grid,
 so the frozen-orbit measurement above is the worst case. Still, a Metal
 test should compare the kick against a double replay of the same
 increments at fixed |B|.
@@ -122,7 +122,7 @@ increments at fixed |B|.
   per particle in device memory so that a trace split across dispatches
   stays bitwise identical to an unsplit one (as the collisionless kernel
   guarantees today).
-- Gaussian pairs by Box-Muller in float32.
+- Gaussian pairs by Box-Muller in FP32.
 - erf: Metal's standard library has none. Below x = 1, erf and the
   Chandrasekhar G come from their Taylor series, which spares G the
   cancellation of its definition (a factor 40 for alphas against thermal
@@ -131,7 +131,7 @@ increments at fixed |B|.
 - |B| at the step end from the last stage's interpolants, whose point is the
   accepted state; the kick in one thread per particle after `adjust_time`
   accepts a step; tmax landed on exactly (t snaps to tmax on the step sized
-  for it, whatever the float32 rounding of t + dt); stage 0 re-evaluated
+  for it, whatever the FP32 rounding of t + dt); stage 0 re-evaluated
   every step, since the kick invalidates the first-same-as-last derivative.
 - Backgrounds as a small buffer: per species, the precomputed constants and
   n(s), T(s) on a uniform s grid with linear interpolation.
@@ -282,7 +282,7 @@ above).
 
 ## Order and effort
 
-1. The float32 measurement (about half a day). Done 2026-12-01. Checkpoint.
+1. The FP32 measurement (about half a day). Done 2026-12-01. Checkpoint.
 2. Kernel and wrapper (one to two days). Boozer done 2026-12-01.
 3. Tests (about a day). Done 2026-12-01: `tests/field/test_metal_collisions.py`.
 4. The benchmark kind (about a day). Done 2026-12-01: the `collisions` kind
