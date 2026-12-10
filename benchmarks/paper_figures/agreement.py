@@ -103,7 +103,7 @@ def record(change: float, ci: tuple[float, float]) -> dict[str, Any]:
 
 
 def loss_agreement(settings: Settings, out: Path) -> list[dict[str, str | None]]:
-    """Change in markers lost, with its interval, per benchmark (rows), one
+    """Change in particles lost, with its interval, per benchmark (rows), one
     panel per comparison: Metal against CPU on the same Mac, against CUDA
     double on the suite's ensemble, and on all of upstream's 100,000. Behind
     each row, the band CUDA single against CUDA double spans on the same
@@ -124,7 +124,7 @@ def loss_agreement(settings: Settings, out: Path) -> list[dict[str, str | None]]
         draw_column(ax, column, names, settings, PERCENT)
         ax.set_title(column.title)
     axes[len(axes) // 2].set_xlabel(
-        r"Change in markers lost, Metal against the reference [\%]"
+        r"Change in particles lost, Metal against the reference [\%]"
     )
     axes[0].set_yticks(range(len(names)), [settings.short_name(n) for n in names])
     shown = {mac for c in columns for found in c.points.values() for mac, _ in found}

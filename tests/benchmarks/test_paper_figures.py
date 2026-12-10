@@ -211,6 +211,17 @@ class TestMakePaperFigures(unittest.TestCase):
             (out / "appendix_benchmarks.tex").read_text(),
         )
 
+    def test_suite_table_gives_the_compared_particles_time_and_cuda_marks(self) -> None:
+        suite = (draw(self.root, paper_config()) / "tab_suite.tex").read_text()
+        loss = next(
+            row for row in suite.splitlines() if row.startswith(r"\quad loss &")
+        )
+        # the loss run's scaling legs trace for 1 ms, its compared particles for TMAX
+        particles = f"{N:,}".replace(",", "{,}")
+        self.assertIn(rf"& {TMAX * 1e3:g}\,ms & {particles} &", loss)
+        # no synthetic benchmark has a CUDA reference
+        self.assertTrue(loss.endswith(rf"& {latex.CUDA_NOT_RAN} \\"), loss)
+
     def test_provenance_names_the_runs_each_figure_draws(self) -> None:
         out = draw(self.root, paper_config())
         provenance = json.loads((out / "provenance.json").read_text())

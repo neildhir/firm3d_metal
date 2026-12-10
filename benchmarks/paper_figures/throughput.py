@@ -72,7 +72,7 @@ def metal_by_mac(settings: Settings, out: Path) -> list[dict[str, str | None]]:
             if b.cfg.kind == "conservation"
             else m.run.metal["validation"]["wall_s"]
         ),
-        xlabel=r"Metal wall time, validation ensemble [s]",
+        xlabel=r"Metal wall time [s]",
         reference=None,
         hollow=None,
     )
