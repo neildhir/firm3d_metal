@@ -58,7 +58,7 @@ def speedup_overview(settings: Settings, out: Path) -> list[dict[str, str | None
         out,
         "speedup_overview",
         value=speedup,
-        unit=r"{\!\times}",  # pulled in: the sign sits against the number
+        unit=style.TIMES,
         capped=cpu_capped,
         xlabel=r"Speedup, CPU wall time / Metal wall time",
     )
@@ -141,6 +141,8 @@ def bar_overview(
                 fontsize="small",
             )
     ax.set_xlim(0.0, xmax)
+    if unit == style.TIMES:
+        style.times_ticks(ax.xaxis)
     benchmark_rows(ax, rows)
     ax.set_xlabel(xlabel)
     if legend:
@@ -227,6 +229,7 @@ def draw_scaling(
         marker=style.mac_marker(settings.macs, m.mac),
         alpha=style.ALPHA,
     )
+    style.times_ticks(bottom.yaxis)
 
 
 def scaling_points(b: Benchmark, m: MacRun) -> tuple[np.ndarray, ...]:
