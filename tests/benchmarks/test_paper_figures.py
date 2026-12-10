@@ -468,14 +468,23 @@ class TestCellFigures(unittest.TestCase):
             with mock.patch.object(style, "save", keep):
                 draw(root, paper_config())
         axes = figures["loss_curves"].axes
-        top, foot = axes[0], axes[3]  # the first cell: row 0 main, row 1 foot
-        self.assertEqual(top.get_box_aspect(), style.CELL_ASPECT)
-        self.assertEqual(foot.get_box_aspect(), style.CELL_ASPECT * style.CELL_FOOT)
+        top, foot = axes[0], axes[1]  # the first cell: its main panel, its foot
+        width_in, height_in = figures["loss_curves"].get_size_inches()
+        main, under = top.get_position(), foot.get_position()
+        # height over width in inches; only float rounding of the placement
+        for box, aspect in (
+            (main, style.CELL_ASPECT),
+            (under, style.CELL_ASPECT * style.CELL_FOOT),
+        ):
+            np.testing.assert_allclose(
+                box.height * height_in / (box.width * width_in), aspect, rtol=1e-12
+            )
+        np.testing.assert_allclose(under.y1, main.y0, rtol=0, atol=1e-12)  # touching
         self.assertEqual(foot.get_ylabel(), r"Metal $-$ CPU")
         # identical CPU and Metal traces: the difference is zero throughout
         (difference, *_) = foot.get_lines()
         np.testing.assert_array_equal(np.asarray(difference.get_ydata()), 0.0)
-        spare = axes[1]  # one benchmark in three columns: the next cell is spare
+        spare = axes[2]  # one benchmark in three columns: the next cell is spare
         self.assertIsNotNone(spare.get_legend())
         self.assertEqual(figures["loss_curves"].legends, [])
         # figure 8: one bar per benchmark with a Metal wall time

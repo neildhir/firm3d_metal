@@ -52,13 +52,22 @@ ALPHA = 0.7  # lets coincident curves show through one another
 # traces of the same particles by different backends, drawn over each other
 # (loss curves, histograms): faint enough that each shows through the others
 OVERLAY_ALPHA = 0.35
-# loss curves: drawn in this order, each over the last and fainter, so the
-# ones below show through; and wider than BACKENDS' lines, by STACK_WIDTH
-STACK_ALPHAS = {"cpu": 1.0, "metal": 0.75, "cuda": 0.5}
-STACK_WIDTH = 1.2
+# loss curves, drawn in this order, each over the last: leg -> (alpha, width
+# [pt]); CUDA a wide faint band underneath, Metal on top, thin, so the CPU
+# curve it follows shows round it
+STACKED = {"cuda": (0.25, 3.0), "cpu": (1.0, 2.0), "metal": (0.75, 1.0)}
+DIFFERENCE_WIDTH = 1.0  # the black Metal-minus-CPU curve under them [pt]
 TIMES = r"{\!\times}"  # "times faster", pulled in against its number (LaTeX math)
 CELL_ASPECT = 1.0  # a cell's main panel: height over width (square)
 CELL_FOOT = 0.5  # its foot panel's height, over the main panel's
+CELL_MARGINS_IN = {  # room round the cells [in]
+    "left": 0.72,  # left of a column whose panels carry y labels: tick labels and label
+    "gap": 0.5,  # left of one whose panels carry tick labels only
+    "right": 0.06,
+    "title": 0.3,  # above a cell, for its title
+    "top": 0.08,  # above an untitled cell
+    "labels": 0.48,  # below it, for the foot's tick labels and x label
+}
 FAINT_WIDTH = 0.6  # line width of what sits behind [pt]
 
 BACKENDS = {  # leg -> legend text, colour, line style, width [pt]
@@ -181,14 +190,15 @@ def trace(leg: str, macs: Sequence[Mac], mac: Mac, several: bool) -> dict[str, A
 
 
 def stacked(leg: str, marker: str | None = None) -> dict[str, Any]:
-    """A backend's loss curve drawn over those before it in STACK_ALPHAS,
-    fainter than they are; with the Mac's sparse marker, opaque, where the
+    """A backend's loss curve, drawn over those before it in STACKED, at its
+    alpha and width there; with the Mac's sparse marker, opaque, where the
     figure shows several Macs."""
-    _, colour, ls, lw = BACKENDS[leg]
+    _, colour, ls, _ = BACKENDS[leg]
+    alpha, lw = STACKED[leg]
     kw: dict[str, Any] = {
-        "color": mcolors.to_rgba(colour, STACK_ALPHAS[leg]),
+        "color": mcolors.to_rgba(colour, alpha),
         "linestyle": ls,
-        "lw": lw * STACK_WIDTH,
+        "lw": lw,
     }
     if marker is not None:
         kw |= {
@@ -200,6 +210,30 @@ def stacked(leg: str, marker: str | None = None) -> dict[str, Any]:
     return kw
 
 
+def mac_handles(macs: Sequence[Mac], all_macs: Sequence[Mac]) -> list[Artist]:
+    """Legend entries of the Macs shown, each its marker (from its place in
+    all_macs), black."""
+    return [
+        Line2D(
+            [],
+            [],
+            color=NEUTRAL,
+            linestyle="none",
+            marker=mac_marker(all_macs, mac),
+            label=mac.label,
+        )
+        for mac in macs
+    ]
+
+
+def stacked_handles(backends: Sequence[str]) -> list[Artist]:
+    """Legend entries of the backends' stacked curves, as drawn."""
+    return [
+        Line2D([], [], label=BACKENDS[b][0], **legend_line(stacked(b)))
+        for b in backends
+    ]
+
+
 def times_ticks(axis: Axis) -> None:
     """Label a speedup axis's ticks as factors, 20x, 40x, ...; 0 stays bare."""
     axis.set_major_formatter(
@@ -208,31 +242,93 @@ def times_ticks(axis: Axis) -> None:
 
 
 def cells(
-    layout: Layout, n: int, ncols: int, height_in: float
+    layout: Layout,
+    n: int,
+    ncols: int,
+    legend_in: float,
+    labelled: bool = False,
+    titled: bool = True,
 ) -> tuple[Figure, list[tuple[Axes, Axes]]]:
-    """A full-width grid of ncols cells per row, enough rows for n: each a
-    main panel (CELL_ASPECT) over a foot panel CELL_FOOT as tall, sharing its
-    x axis, whose tick labels only the foot shows. Returns every cell, the
+    """A full-width grid of ncols equal cells per row, enough rows for n:
+    each a main panel (CELL_ASPECT) on a foot panel CELL_FOOT as tall,
+    touching it and sharing its x axis, whose tick labels only the foot
+    shows. Placed by hand (no layout engine), so every cell is the same size
+    and the panels touch: CELL_MARGINS_IN keeps room round each cell for its
+    title, tick labels and axis labels, and legend_in below the grid for a
+    legend. Every column has room for a y label if labelled, else the first
+    only; each cell room for a title if titled. Returns every cell, the
     unused ones too, row by row."""
+    m = CELL_MARGINS_IN
+    above = m["title"] if titled else m["top"]
     nrows = -(-n // ncols)
-    fig, axes = figure(
-        layout,
-        height_in,
-        nrows=2 * nrows,
-        ncols=ncols,
-        height_ratios=[1.0, CELL_FOOT] * nrows,
-    )
+    width_in = layout.text_width_in
+    cell, gap = cell_width(layout, ncols, labelled)
+    main, foot_in = cell * CELL_ASPECT, cell * CELL_ASPECT * CELL_FOOT
+    row_in = above + main + foot_in + m["labels"]
+    height_in = nrows * row_in + legend_in
+    fig = plt.figure(figsize=(width_in, height_in), layout="none")
     grid = []
     for row in range(nrows):
+        top_in = height_in - row * row_in - above  # the main panel's top edge
         for col in range(ncols):
-            top = axes[2 * row * ncols + col]
-            foot = axes[(2 * row + 1) * ncols + col]
-            top.set_box_aspect(CELL_ASPECT)
-            foot.set_box_aspect(CELL_ASPECT * CELL_FOOT)
-            foot.sharex(top)
+            left = (m["left"] + col * (cell + gap)) / width_in
+            top = fig.add_axes(
+                (left, (top_in - main) / height_in, cell / width_in, main / height_in)
+            )
+            foot = fig.add_axes(
+                (
+                    left,
+                    (top_in - main - foot_in) / height_in,
+                    cell / width_in,
+                    foot_in / height_in,
+                ),
+                sharex=top,
+            )
             top.tick_params(labelbottom=False)
             grid.append((top, foot))
     return fig, grid
+
+
+def squares(
+    layout: Layout, ncols: int, labelled: bool = True
+) -> tuple[Figure, list[Axes]]:
+    """One full-width row of ncols square panels, each the size of a cell's
+    main panel (cells), with cells' room round them but no foot or title:
+    for a figure whose panels have no foot."""
+    m = CELL_MARGINS_IN
+    width_in = layout.text_width_in
+    cell, gap = cell_width(layout, ncols, labelled)
+    main = cell * CELL_ASPECT
+    height_in = m["top"] + main + m["labels"]
+    fig = plt.figure(figsize=(width_in, height_in), layout="none")
+    panels = [
+        fig.add_axes(
+            (
+                (m["left"] + col * (cell + gap)) / width_in,
+                m["labels"] / height_in,
+                cell / width_in,
+                main / height_in,
+            )
+        )
+        for col in range(ncols)
+    ]
+    return fig, panels
+
+
+def cell_width(layout: Layout, ncols: int, labelled: bool) -> tuple[float, float]:
+    """The width of a cell [in] in a full-width row of ncols, and the gap
+    left of each but the first [in]: room for a y label too if labelled."""
+    m = CELL_MARGINS_IN
+    gap = m["left"] if labelled else m["gap"]
+    usable = layout.text_width_in - m["left"] - m["right"] - (ncols - 1) * gap
+    return usable / ncols, gap
+
+
+def alone(top: Axes, foot: Axes) -> None:
+    """A cell's main panel without a foot: it shows its own x tick labels,
+    the foot's room left blank."""
+    foot.axis("off")
+    top.tick_params(labelbottom=True)
 
 
 def legend_in(ax: Axes, handles: Sequence[Artist]) -> None:
@@ -245,7 +341,14 @@ def legend_in(ax: Axes, handles: Sequence[Artist]) -> None:
     """
     check_distinct_without_colour(list(handles))
     ax.axis("off")
-    ax.legend(handles=list(handles), loc="center", ncols=1, handlelength=2.6)
+    ax.legend(  # from the panel's left edge: it may be wider than the panel
+        handles=list(handles),
+        loc="center left",
+        bbox_to_anchor=(0.0, 0.5),
+        ncols=1,
+        handlelength=2.6,
+        frameon=True,
+    )
 
 
 def overlay(leg: str, marker: str | None = None) -> dict[str, Any]:
@@ -311,17 +414,7 @@ def legend_below(
         Line2D([], [], label=BACKENDS[b][0], **legend_look(b, overlaid, marker))
         for b in backends
     ]
-    handles += [
-        Line2D(
-            [],
-            [],
-            color=NEUTRAL,
-            linestyle="none",
-            marker=mac_marker(all_macs, mac),
-            label=mac.label,
-        )
-        for mac in macs
-    ]
+    handles += mac_handles(macs, all_macs)
     handles += list(extra)
     check_distinct_without_colour(handles)
     fig.legend(
