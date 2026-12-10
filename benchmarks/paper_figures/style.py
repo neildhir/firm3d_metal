@@ -50,6 +50,12 @@ ALPHA = 0.7  # lets coincident curves show through one another
 # traces of the same particles by different backends, drawn over each other
 # (loss curves, histograms): faint enough that each shows through the others
 OVERLAY_ALPHA = 0.35
+# loss curves: drawn in this order, each over the last and fainter, so the
+# ones below show through; and wider than BACKENDS' lines, by STACK_WIDTH
+STACK_ALPHAS = {"cpu": 1.0, "metal": 0.75, "cuda": 0.5}
+STACK_WIDTH = 1.2
+CELL_ASPECT = 1.0  # a cell's main panel: height over width (square)
+CELL_FOOT = 0.5  # its foot panel's height, over the main panel's
 FAINT_WIDTH = 0.6  # line width of what sits behind [pt]
 
 BACKENDS = {  # leg -> legend text, colour, line style, width [pt]
@@ -169,6 +175,67 @@ def trace(leg: str, macs: Sequence[Mac], mac: Mac, several: bool) -> dict[str, A
     CPU's with it, filled, where the figure shows several Macs."""
     marker = mac_marker(macs, mac) if leg == "metal" or several else None
     return overlay(leg, marker)
+
+
+def stacked(leg: str, marker: str | None = None) -> dict[str, Any]:
+    """A backend's loss curve drawn over those before it in STACK_ALPHAS,
+    fainter than they are; with the Mac's sparse marker, opaque, where the
+    figure shows several Macs."""
+    _, colour, ls, lw = BACKENDS[leg]
+    kw: dict[str, Any] = {
+        "color": mcolors.to_rgba(colour, STACK_ALPHAS[leg]),
+        "linestyle": ls,
+        "lw": lw * STACK_WIDTH,
+    }
+    if marker is not None:
+        kw |= {
+            "marker": marker,
+            "markevery": SPARSE_MARKERS,
+            "markeredgecolor": colour,
+            "markerfacecolor": colour,
+        }
+    return kw
+
+
+def cells(
+    layout: Layout, n: int, ncols: int, height_in: float
+) -> tuple[Figure, list[tuple[Axes, Axes]]]:
+    """A full-width grid of ncols cells per row, enough rows for n: each a
+    main panel (CELL_ASPECT) over a foot panel CELL_FOOT as tall, sharing its
+    x axis, whose tick labels only the foot shows. Returns every cell, the
+    unused ones too, row by row."""
+    nrows = -(-n // ncols)
+    fig, axes = figure(
+        layout,
+        height_in,
+        nrows=2 * nrows,
+        ncols=ncols,
+        height_ratios=[1.0, CELL_FOOT] * nrows,
+    )
+    grid = []
+    for row in range(nrows):
+        for col in range(ncols):
+            top = axes[2 * row * ncols + col]
+            foot = axes[(2 * row + 1) * ncols + col]
+            top.set_box_aspect(CELL_ASPECT)
+            foot.set_box_aspect(CELL_ASPECT * CELL_FOOT)
+            foot.sharex(top)
+            top.tick_params(labelbottom=False)
+            grid.append((top, foot))
+    return fig, grid
+
+
+def legend_in(ax: Axes, handles: Sequence[Artist]) -> None:
+    """A legend of one column filling an otherwise empty panel.
+
+    Raises
+    ------
+    ValueError
+        If two entries differ only in hue (check_distinct_without_colour).
+    """
+    check_distinct_without_colour(list(handles))
+    ax.axis("off")
+    ax.legend(handles=list(handles), loc="center", ncols=1, handlelength=2.6)
 
 
 def overlay(leg: str, marker: str | None = None) -> dict[str, Any]:

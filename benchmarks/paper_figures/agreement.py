@@ -3,12 +3,15 @@ between traces, marker by marker (tooling/analysis/physics_check.py)."""
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from paper_figures import data, reference_cache, style
@@ -17,7 +20,7 @@ from paper_figures.settings import Mac, Settings
 from tooling.analysis import physics_check as phys
 from tooling.plotting.common import warn
 
-PANEL_IN = 1.75  # height of one row of loss-curve panels [in]
+CELL_IN = 3.1  # height of one row of loss-curve cells, main and foot panels [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
 FOREST_ROW_IN = 0.26  # height of one benchmark's row in the loss-agreement figure [in]
 FOREST_EXTRA_IN = 0.85  # its titles, axis labels and legend [in]
@@ -29,49 +32,82 @@ CUDA_100K = "100,000"  # how the figures name the cuda-100k study's ensembles
 
 
 def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
-    """Loss fraction against time: CPU, Metal and CUDA double, per benchmark."""
+    """Loss fraction against time, CPU then Metal then CUDA double drawn
+    over one another (style.stacked), and below it Metal's minus CPU's, one
+    cell per benchmark; the legend fills a spare cell, if there is one."""
     names = settings.figures.loss_curves
     nrows = math.ceil(len(names) / COLUMNS)
-    fig, axes = style.figure(
-        settings.layout, PANEL_IN * nrows + LEGEND_IN, nrows=nrows, ncols=COLUMNS
+    full = nrows * COLUMNS == len(names)  # no spare cell: the legend goes below
+    fig, grid = style.cells(
+        settings.layout,
+        len(names),
+        COLUMNS,
+        CELL_IN * nrows + (LEGEND_IN if full else 0.0),
     )
     drawn = [data.benchmark(n, settings) for n in names]
     shown = {m.mac for b in drawn for m in b.macs}
-    with_cuda = False
-    for ax, b in zip(axes, drawn, strict=False):
-        with_cuda |= draw_loss_curves(ax, b, settings, several=len(shown) > 1)
-        ax.set_title(settings.short_name(b.name))
-    for ax in axes[len(drawn) :]:
-        ax.set_visible(False)
-    for ax in axes[: len(drawn)]:
-        ax.set_xlabel(r"Time [s]")
-    for ax in axes[::COLUMNS]:
-        ax.set_ylabel(r"Fraction lost")
-    macs = [m for m in settings.macs if m in shown]
-    style.legend_below(
-        fig,
-        backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
-        macs=macs if len(macs) > 1 else (),
-        all_macs=settings.macs,
-        overlaid=True,
-    )
+    several = len(shown) > 1
+    with_cuda = with_noise = False
+
+    def look(leg: str, mac: Mac | None) -> dict[str, Any]:
+        if several and mac is not None:
+            return style.stacked(leg, style.mac_marker(settings.macs, mac))
+        return style.stacked(leg)
+
+    for (top, foot), b in zip(grid, drawn, strict=False):
+        with_cuda |= draw_loss_curves(top, b, look)
+        with_noise |= draw_loss_difference(foot, b, settings, several)
+        top.set_title(settings.short_name(b.name))
+        foot.set_xlabel(r"Time [s]")
+    for top, foot in grid[::COLUMNS]:
+        top.set_ylabel(r"Fraction lost")
+        foot.set_ylabel(r"Metal $-$ CPU")
+    backends = ("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal")
+    handles: list[Artist] = [
+        Line2D(
+            [], [], label=style.BACKENDS[b][0], **style.legend_line(style.stacked(b))
+        )
+        for b in backends
+    ]
+    if with_noise:
+        handles.append(LOSS_NOISE_PATCH)
+    if several:
+        handles += [
+            Line2D(
+                [],
+                [],
+                color=style.NEUTRAL,
+                linestyle="none",
+                marker=style.mac_marker(settings.macs, m),
+                label=m.label,
+            )
+            for m in settings.macs
+            if m in shown
+        ]
+    spare = grid[len(drawn) :]
+    for top, foot in spare:
+        top.axis("off")
+        foot.axis("off")
+    if spare:
+        style.legend_in(spare[0][0], handles)
+    else:
+        style.legend_below(fig, extra=handles)
     style.save(fig, out, "loss_curves")
     return data.sources(*drawn)
 
 
-def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings, several: bool) -> bool:
-    """One benchmark's loss curves, Macs marked if several are shown;
-    whether CUDA's was drawn."""
+def draw_loss_curves(
+    ax: Axes,
+    b: Benchmark,
+    look: Callable[[str, Mac | None], dict[str, Any]],
+) -> bool:
+    """One benchmark's loss curves, CPU then Metal per Mac, then CUDA
+    double's, each in look(leg, its Mac, None for CUDA); whether CUDA's was
+    drawn."""
     tmax = b.cfg.ensemble().tmax_s
     for m in b.macs:
-        for leg in ("cpu", "metal"):
-            times, lost = data.loss_curve(data.final_states(m, leg, 5), tmax)
-            ax.step(
-                times,
-                lost,
-                where="post",
-                **style.trace(leg, settings.macs, m.mac, several),
-            )
+        for leg, (times, lost) in backend_loss_curves(m, tmax).items():
+            ax.step(times, lost, where="post", **look(leg, m.mac))
 
     def cuda_curve() -> dict[str, list[float]]:
         times, lost = data.loss_curve(data.cuda_trace(b, "double"), tmax)
@@ -79,17 +115,79 @@ def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings, several: bool) 
 
     curve = reference_cache.get(b, "loss-curve", cuda_curve)
     if curve is not None:
-        ax.step(
-            curve["times"],
-            curve["fraction"],
-            where="post",
-            **style.overlay("cuda"),
-        )
+        ax.step(curve["times"], curve["fraction"], where="post", **look("cuda", None))
     ax.set_xscale("log")
     ax.set_yscale("log")
     return curve is not None
 
 
+def draw_loss_difference(
+    ax: Axes, b: Benchmark, settings: Settings, several: bool
+) -> bool:
+    """Each Mac's Metal loss curve minus its CPU's, black, the Mac's marker
+    on it if several are shown, over a line at zero and, where CUDA ran the
+    benchmark, a grey band of plus and minus CUDA single's minus double's:
+    the difference roundoff alone makes on the same particles. Whether the
+    band was drawn."""
+    tmax = b.cfg.ensemble().tmax_s
+
+    def noise() -> dict[str, list[float]]:
+        double, single = (
+            data.loss_curve(data.cuda_trace(b, p), tmax) for p in ("double", "single")
+        )
+        times, change = data.loss_difference(double, single)
+        return {"times": times.tolist(), "change": change.tolist()}
+
+    band = reference_cache.get(b, "loss-noise", noise)
+    if band is not None:
+        half = np.abs(band["change"])
+        ax.fill_between(
+            band["times"],
+            -half,
+            half,
+            step="post",
+            color=style.NEUTRAL,
+            alpha=NOISE_ALPHA,
+            linewidth=0,
+        )
+    for m in b.macs:
+        curves = backend_loss_curves(m, tmax)
+        times, change = data.loss_difference(curves["cpu"], curves["metal"])
+        marker = (
+            {
+                "marker": style.mac_marker(settings.macs, m.mac),
+                "markevery": style.SPARSE_MARKERS,
+            }
+            if several
+            else {}
+        )
+        ax.step(
+            times,
+            change,
+            where="post",
+            color=style.NEUTRAL,
+            lw=style.BACKENDS["metal"][3] * style.STACK_WIDTH,
+            **marker,
+        )
+    ax.axhline(0.0, color=style.NEUTRAL, linewidth=style.FAINT_WIDTH, alpha=style.FAINT)
+    return band is not None
+
+
+def backend_loss_curves(
+    m: MacRun, tmax: float
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """A Mac's CPU and Metal loss curves (data.loss_curve), by leg."""
+    return {
+        leg: data.loss_curve(data.final_states(m, leg, 5), tmax)
+        for leg in ("cpu", "metal")
+    }
+
+
+LOSS_NOISE_PATCH = Patch(
+    facecolor=style.NEUTRAL,
+    alpha=NOISE_ALPHA,
+    label=r"$\pm$ CUDA FP32 $-$ FP64",
+)
 NOISE_PATCH = Patch(
     facecolor=style.NEUTRAL,
     alpha=NOISE_ALPHA,

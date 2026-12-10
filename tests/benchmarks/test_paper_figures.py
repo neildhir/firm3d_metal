@@ -399,7 +399,7 @@ class TestSpeedupOverview(unittest.TestCase):
         self.assertEqual({b.get_hatch() for b in bars}, {None})
         self.assertTrue(all(b.get_x() == 0.0 for b in bars))  # linear, from 0
         texts = [t.get_text() for t in ax.texts]
-        self.assertIn(f"{CPU_WALL_SCALE:.1f}$\\times$", texts)
+        self.assertIn(throughput.bar_value(CPU_WALL_SCALE, r"{\!\times}"), texts)
         # the conservation run's CPU leg ran on 8 of 10 cores: daggered
         self.assertEqual(sum(t.endswith(throughput.CAPPED_MARK) for t in texts), 1)
         (legend,) = fig.legends
@@ -432,11 +432,66 @@ class TestSpeedupOverview(unittest.TestCase):
             [b.get_hatch() for b in sorted(loss, key=lambda b: b.get_y())],
             [None, style.MAC_HATCHES[1]],
         )
-        self.assertIn("20$\\times$", [t.get_text() for t in ax.texts])
+        self.assertIn(
+            throughput.bar_value(20.0, r"{\!\times}"), [t.get_text() for t in ax.texts]
+        )
         (legend,) = fig.legends
         labels = [t.get_text() for t in legend.get_texts()]
         self.assertEqual(labels[:2], [m.label for m in settings.macs])
         self.assertIn(throughput.CAPPED_LABEL, labels)
+
+
+class TestCellFigures(unittest.TestCase):
+    """Figures 2 and 3: a square main panel over a foot half as tall, one
+    cell per benchmark; figure 3's legend fills its spare cell."""
+
+    def test_loss_curves_leave_their_legend_in_the_spare_cell(self) -> None:
+        figures: dict[str, Any] = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_loss_run(results_dir(root) / LOSS, "run-loss", created=CREATED)
+            write_collision_run(
+                results_dir(root) / COLLISIONS, "run-coll", created=CREATED
+            )
+            write_conservation_run(
+                results_dir(root) / CONSERVATION, "run-cons", created=CREATED
+            )
+            write_study(root)
+            link_real_studies(root)
+            write_fresh_sample(root)
+            save = style.save
+
+            def keep(fig: Any, out: Path, name: str) -> Path:
+                figures[name] = fig
+                return save(fig, out, name)
+
+            with mock.patch.object(style, "save", keep):
+                draw(root, paper_config())
+        axes = figures["loss_curves"].axes
+        top, foot = axes[0], axes[3]  # the first cell: row 0 main, row 1 foot
+        self.assertEqual(top.get_box_aspect(), style.CELL_ASPECT)
+        self.assertEqual(foot.get_box_aspect(), style.CELL_ASPECT * style.CELL_FOOT)
+        self.assertEqual(foot.get_ylabel(), r"Metal $-$ CPU")
+        # identical CPU and Metal traces: the difference is zero throughout
+        (difference, *_) = foot.get_lines()
+        np.testing.assert_array_equal(np.asarray(difference.get_ydata()), 0.0)
+        spare = axes[1]  # one benchmark in three columns: the next cell is spare
+        self.assertIsNotNone(spare.get_legend())
+        self.assertEqual(figures["loss_curves"].legends, [])
+        # figure 8: one bar per benchmark with a Metal wall time
+        (bars_ax,) = figures["metal_by_mac"].axes
+        self.assertEqual(len(bars_ax.patches), 2)  # conservation has none
+        self.assertTrue(
+            all(t.get_text().endswith(r"\,\mathrm{s}$") for t in bars_ax.texts)
+        )
+
+    def test_stacked_cpu_and_metal_differ_in_lightness(self) -> None:
+        # CPU opaque, Metal at 0.75 over it: told apart without colour or markers
+        handles: list[Artist] = [
+            Line2D([], [], label=leg, **style.legend_line(style.stacked(leg)))
+            for leg in ("cpu", "metal", "cuda")
+        ]
+        pc.check_distinct_without_colour(handles)
 
 
 class TestLossAgreement(unittest.TestCase):
@@ -458,6 +513,36 @@ class TestLossAgreement(unittest.TestCase):
         self.assertEqual(float(y[0]), 1.0)  # b's row, not a's
         self.assertEqual(len(ax.collections), 1 + 1)  # b's band and its bar's line
         plt.close(fig)
+
+
+class TestLossDifference(unittest.TestCase):
+    def test_cudas_roundoff_spans_a_band_either_side_of_zero(self) -> None:
+        band = {"times": [1e-4, 1e-3], "change": [-0.002, 0.001]}
+        for recorded, drawn in ((band, True), (None, False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_loss_run(results_dir(root) / LOSS, "run-loss", created=CREATED)
+                path = root / "paper.yaml"
+                path.write_text(yaml.safe_dump(paper_config()))
+                settings = paper_settings.load(path)
+                fig, (ax,) = style.figure(settings.layout, 2.0)
+                with (
+                    mock.patch.object(mp, "RESULTS_DIR", results_dir(root)),
+                    mock.patch.object(mp, "BENCH_DIR", root),
+                    mock.patch.object(reference_cache, "get", return_value=recorded),
+                ):
+                    b = data.benchmark(LOSS, settings)
+                    self.assertEqual(
+                        agreement.draw_loss_difference(ax, b, settings, False), drawn
+                    )
+                if drawn:
+                    (fill,) = ax.collections
+                    (_, low), (_, high) = fill.get_datalim(ax.transData).get_points()
+                    # either side of zero by the larger |change|, exactly
+                    self.assertEqual((low, high), (-0.002, 0.002))
+                else:
+                    self.assertEqual(list(ax.collections), [])
+                plt.close(fig)
 
 
 class TestSettings(unittest.TestCase):
@@ -559,6 +644,14 @@ class TestReferenceCache(unittest.TestCase):
 
 
 class TestHelpers(unittest.TestCase):
+    def test_loss_difference_steps_at_every_loss_time_of_either(self) -> None:
+        cpu = (np.array([1.0, 3.0]), np.array([0.1, 0.2]))
+        metal = (np.array([2.0]), np.array([0.1]))
+        times, change = data.loss_difference(cpu, metal)
+        np.testing.assert_array_equal(times, [1.0, 2.0, 3.0])
+        # exact: sums and differences of the given fractions
+        np.testing.assert_allclose(change, [-0.1, 0.0, -0.1], rtol=0, atol=1e-15)
+
     def test_loss_curve_counts_lost_markers_over_the_ensemble(self) -> None:
         states = final_states(N, TMAX, lost_fraction=0.1)
         times, lost = data.loss_curve(states, TMAX)

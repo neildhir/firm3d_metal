@@ -139,6 +139,32 @@ def loss_curve(final: np.ndarray, tmax: float) -> tuple[np.ndarray, np.ndarray]:
     return times, np.arange(1, len(times) + 1) / len(final)
 
 
+def loss_difference(
+    a: tuple[np.ndarray, np.ndarray], b: tuple[np.ndarray, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Loss curve b minus loss curve a (loss_curve's), as a step curve.
+
+    Parameters
+    ----------
+    a, b : tuple[np.ndarray, np.ndarray]
+        Each (k,) sorted loss times [s] and (k,) fraction lost by each.
+
+    Returns
+    -------
+    tuple[np.ndarray, np.ndarray]
+        (m,) every loss time of either, sorted, and (m,) b's fraction lost
+        minus a's by each.
+    """
+    times = np.union1d(a[0], b[0])
+    return times, fraction_by(b, times) - fraction_by(a, times)
+
+
+def fraction_by(curve: tuple[np.ndarray, np.ndarray], times: np.ndarray) -> np.ndarray:
+    """A loss curve's fraction lost by each of times (0 before its first loss)."""
+    steps = np.concatenate([[0.0], curve[1]])
+    return steps[np.searchsorted(curve[0], times, side="right")]
+
+
 def sources(*benchmarks: Benchmark) -> list[dict[str, str | None]]:
     """The run folders the benchmarks' figures draw, with their commits
     (None for a run filed before runs recorded theirs)."""
