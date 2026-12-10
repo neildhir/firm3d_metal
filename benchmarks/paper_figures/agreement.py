@@ -9,20 +9,23 @@ from typing import Any
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
 from paper_figures import data, reference_cache, style
 from paper_figures.data import Benchmark, MacRun
-from paper_figures.settings import Settings
+from paper_figures.settings import Mac, Settings
 from tooling.analysis import physics_check as phys
 from tooling.plotting.common import warn
 
 PANEL_IN = 1.75  # height of one row of loss-curve panels [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
-ROW_IN = 0.42  # height of one benchmark's row in the forest plot [in]
+FOREST_ROW_IN = 0.26  # height of one benchmark's row in the loss-agreement figure [in]
+FOREST_EXTRA_IN = 0.85  # its titles, axis labels and legend [in]
+NOISE_ALPHA = 0.18  # of the band CUDA single against double spans
+NOISE_HALF_HEIGHT = 0.38  # of that band, in rows
 PERCENT = 100.0  # the loss changes are drawn in per cent
 COLUMNS = 3  # loss-curve panels per row
-CUDA_100K = "100,000"  # how the forest plot names the cuda-100k study's ensembles
+CUDA_100K = "100,000"  # how the figures name the cuda-100k study's ensembles
 
 
 def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
@@ -50,6 +53,7 @@ def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
         macs=macs if len(macs) > 1 else (),
         all_macs=settings.macs,
+        overlaid=True,
     )
     style.save(fig, out, "loss_curves")
     return data.sources(*drawn)
@@ -79,69 +83,18 @@ def draw_loss_curves(ax: Axes, b: Benchmark, settings: Settings, several: bool) 
             curve["times"],
             curve["fraction"],
             where="post",
-            **style.backend("cuda"),
-            alpha=style.ALPHA,
+            **style.overlay("cuda"),
         )
     ax.set_xscale("log")
     ax.set_yscale("log")
     return curve is not None
 
 
-@dataclass(frozen=True)
-class Interval:
-    """One comparison's relative change in markers lost, b against a."""
-
-    label: str  # legend text
-    change: float
-    ci: tuple[float, float]  # 95% (physics_check.CONFIDENCE)
-    color: str
-    marker: str
-    hollow: bool = False  # an open marker: tells it apart without colour
-
-    @classmethod
-    def recorded(
-        cls,
-        record: dict[str, Any],
-        label: str,
-        color: str,
-        marker: str,
-        hollow: bool = False,
-    ) -> "Interval":
-        """An interval from its record (record)."""
-        return cls(label, record["change"], tuple(record["ci"]), color, marker, hollow)
-
-    def style(self) -> dict[str, Any]:
-        """Its marker and colours, for errorbar and its legend handle."""
-        return {
-            "color": self.color,
-            "marker": self.marker,
-            "markerfacecolor": "none" if self.hollow else self.color,
-        }
-
-
-def draw_forest(ax: Axes, rows: list[list[Interval]], scale: float) -> list[Line2D]:
-    """Each row's intervals stacked about its y, x scaled by scale; the
-    legend's handles, one per label."""
-    legend: dict[str, Line2D] = {}
-    for y, found in enumerate(rows):
-        offsets = np.linspace(-0.25, 0.25, len(found)) if len(found) > 1 else [0.0]
-        for dy, iv in zip(offsets, found, strict=True):
-            lo, hi = iv.ci
-            ax.errorbar(
-                scale * iv.change,
-                y + dy,
-                xerr=[[scale * (iv.change - lo)], [scale * (hi - iv.change)]],
-                linestyle="none",
-                capsize=1.5,
-                elinewidth=0.8,
-                **iv.style(),
-            )
-            legend.setdefault(iv.label, Line2D([], [], label=iv.label, **iv.style()))
-    ax.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
-    ax.set_ylim(len(rows) - 0.5, -0.5)
-    ax.tick_params(axis="y", length=0)
-    ax.grid(axis="y", visible=False)
-    return list(legend.values())
+NOISE_PATCH = Patch(
+    facecolor=style.NEUTRAL,
+    alpha=NOISE_ALPHA,
+    label="CUDA single vs CUDA double, same particles: roundoff alone",
+)
 
 
 def record(change: float, ci: tuple[float, float]) -> dict[str, Any]:
@@ -150,107 +103,186 @@ def record(change: float, ci: tuple[float, float]) -> dict[str, Any]:
 
 
 def loss_agreement(settings: Settings, out: Path) -> list[dict[str, str | None]]:
-    """Change in markers lost, with its interval, per benchmark: Metal
-    against CPU (each Mac), Metal against CUDA double, and CUDA single
-    against CUDA double, the change roundoff alone makes."""
+    """Change in markers lost, with its interval, per benchmark (rows), one
+    panel per comparison: Metal against CPU on the same Mac, against CUDA
+    double on the suite's ensemble, and on all of upstream's 100,000. Behind
+    each row, the band CUDA single against CUDA double spans on the same
+    particles: the change roundoff alone makes."""
     drawn = [data.benchmark(n, settings) for n in settings.figures.loss_agreement]
-    study = cuda_100k_comparisons(settings)
-    rows = [(b, intervals(b, settings, study.get(b.name, []))) for b in drawn]
-    fig, (ax,) = style.figure(settings.layout, ROW_IN * len(rows) + LEGEND_IN)
-    handles = draw_forest(ax, [found for _, found in rows], PERCENT)
-    ax.set_yticks(range(len(rows)), [settings.short_name(b.name) for b, _ in rows])
-    ax.set_xlabel(r"Change in markers lost, first named against second [\%]")
-    style.legend_below(fig, extra=handles, ncols=2)
+    columns = [
+        c for c in (vs_cpu(drawn), vs_cuda(drawn), vs_cuda_100k(settings)) if c.points
+    ]
+    names = [b.name for b in drawn]
+    fig, axes = style.figure(
+        settings.layout,
+        FOREST_ROW_IN * len(names) + FOREST_EXTRA_IN,
+        ncols=len(columns),
+        sharex=True,
+        sharey=True,
+    )
+    for ax, column in zip(axes, columns, strict=True):
+        draw_column(ax, column, names, settings, PERCENT)
+        ax.set_title(column.title)
+    axes[len(axes) // 2].set_xlabel(
+        r"Change in markers lost, Metal against the reference [\%]"
+    )
+    axes[0].set_yticks(range(len(names)), [settings.short_name(n) for n in names])
+    shown = {mac for c in columns for found in c.points.values() for mac, _ in found}
+    macs = [m for m in settings.macs if m in shown]
+    style.legend_below(
+        fig,
+        macs=macs if len(macs) > 1 else (),
+        all_macs=settings.macs,
+        extra=[NOISE_PATCH] if any(c.noise for c in columns) else [],
+    )
     style.save(fig, out, "loss_agreement")
     return data.sources(*drawn)
 
 
-def intervals(
-    b: Benchmark, settings: Settings, study: list[Interval]
-) -> list[Interval]:
-    """A benchmark's comparisons, those of the cuda-100k study last."""
-    tmax = b.cfg.ensemble().tmax_s
-    n = b.cfg.ensemble().nparticles
-    found = []
-    for m in b.macs:
-        c = phys.compare(
-            data.final_states(m, "cpu", 5), data.final_states(m, "metal", 5), tmax
-        )
-        found.append(
-            interval(
-                c,
-                f"Metal ({m.mac.label}) vs CPU",
-                style.METAL,
-                style.mac_marker(settings.macs, m.mac),
+@dataclass(frozen=True)
+class Change:
+    """A relative change in markers lost, b against a, and its 95% interval
+    (physics_check.CONFIDENCE)."""
+
+    change: float
+    ci: tuple[float, float]
+
+    @classmethod
+    def recorded(cls, rec: dict[str, Any]) -> "Change":
+        """A change from its record (record)."""
+        return cls(rec["change"], (rec["ci"][0], rec["ci"][1]))
+
+
+@dataclass(frozen=True)
+class Column:
+    """One comparison of the loss-agreement figure, by benchmark: the Metal
+    runs' changes, by Mac, and CUDA single against double on the same
+    particles."""
+
+    title: str
+    points: dict[str, list[tuple[Mac, Change]]]
+    noise: dict[str, Change]
+
+
+def draw_column(
+    ax: Axes, column: Column, names: list[str], settings: Settings, scale: float
+) -> None:
+    """One comparison's intervals, x scaled by scale, a row per benchmark
+    (Macs side by side), each over its row's noise band."""
+    for y, name in enumerate(names):
+        noise = column.noise.get(name)
+        if noise is not None:
+            lo, hi = noise.ci
+            ax.fill_betweenx(
+                [y - NOISE_HALF_HEIGHT, y + NOISE_HALF_HEIGHT],
+                scale * lo,
+                scale * hi,
+                color=style.NEUTRAL,
+                alpha=NOISE_ALPHA,
+                lw=0,
             )
+        found = column.points.get(name, [])
+        offsets = (
+            np.linspace(-0.2, 0.2, len(found)) if len(found) > 1 else [0.0] * len(found)
         )
-    for m in b.macs:
-
-        def metal_vs_double(m: MacRun = m) -> dict[str, Any]:
-            c = phys.compare(
-                data.cuda_trace(b, "double"), data.final_states(m, "metal", 5), tmax
+        for dy, (mac, c) in zip(offsets, found, strict=True):
+            lo, hi = c.ci
+            ax.errorbar(
+                scale * c.change,
+                y + dy,
+                xerr=[[scale * (c.change - lo)], [scale * (hi - c.change)]],
+                color=style.NEUTRAL,
+                marker=style.mac_marker(settings.macs, mac),
+                linestyle="none",
+                capsize=1.5,
+                elinewidth=0.8,
             )
-            return record(c.loss_change, c.loss_change_ci)
-
-        rec = reference_cache.get(b, f"metal-vs-double/{m.mac.key}", metal_vs_double)
-        if rec is not None:
-            label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
-            found.append(Interval.recorded(rec, label, style.CUDA, "s"))
-
-    def single_vs_double() -> dict[str, Any]:
-        c = phys.compare(
-            data.cuda_trace(b, "double"), data.cuda_trace(b, "single"), tmax
-        )
-        return record(c.loss_change, c.loss_change_ci)
-
-    rec = reference_cache.get(b, "single-vs-double", single_vs_double)
-    if rec is not None:
-        label = f"CUDA single vs CUDA double, {n:,}"
-        found.append(Interval.recorded(rec, label, style.NEUTRAL, "s", hollow=True))
-    return found + study
+    ax.axvline(0.0, color=style.NEUTRAL, linewidth=0.6)
+    ax.set_ylim(len(names) - 0.5, -0.5)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="y", visible=False)
 
 
-def interval(c: phys.Comparison, label: str, color: str, marker: str) -> Interval:
-    """A physics_check comparison as a forest-plot interval."""
-    return Interval(label, c.loss_change, c.loss_change_ci, color, marker)
-
-
-def cuda_100k_comparisons(settings: Settings) -> dict[str, list[Interval]]:
-    """By benchmark, the cuda-100k study's Metal-vs-CUDA-double and
-    CUDA-single-vs-double changes (its summary.json), each study folder's."""
-    found: dict[str, list[Interval]] = {}
-    pairs = {  # (a, b) -> colour, marker, hollow, legend text
-        ("CUDA double", "Metal single"): (
-            style.CUDA,
-            "D",
-            False,
-            "Metal ({mac}) vs CUDA double",
-        ),
-        ("CUDA double", "CUDA single"): (
-            style.NEUTRAL,
-            "D",
-            True,
-            "CUDA single vs CUDA double",
-        ),
+def vs_cpu(drawn: list[Benchmark]) -> Column:
+    """Metal against the CPU on the same Mac, each benchmark's runs; behind
+    them CUDA single against double on the same ensemble, where recorded."""
+    points = {
+        b.name: [
+            (
+                m.mac,
+                change(
+                    data.final_states(m, "cpu", 5), data.final_states(m, "metal", 5), b
+                ),
+            )
+            for m in b.macs
+        ]
+        for b in drawn
     }
+    return Column("Metal vs CPU\n(same Mac)", points, suite_noise(drawn))
+
+
+def vs_cuda(drawn: list[Benchmark]) -> Column:
+    """Metal against CUDA double on the suite's ensemble, where recorded."""
+    points: dict[str, list[tuple[Mac, Change]]] = {}
+    for b in drawn:
+        for m in b.macs:
+
+            def metal_vs_double(m: MacRun = m, b: Benchmark = b) -> dict[str, Any]:
+                c = change(
+                    data.cuda_trace(b, "double"), data.final_states(m, "metal", 5), b
+                )
+                return record(c.change, c.ci)
+
+            rec = reference_cache.get(
+                b, f"metal-vs-double/{m.mac.key}", metal_vs_double
+            )
+            if rec is not None:
+                points.setdefault(b.name, []).append((m.mac, Change.recorded(rec)))
+    return Column(
+        "Metal vs CUDA double\n(suite's particles)", points, suite_noise(drawn)
+    )
+
+
+def suite_noise(drawn: list[Benchmark]) -> dict[str, Change]:
+    """CUDA single against CUDA double on the suite's ensemble, by benchmark,
+    where recorded."""
+    noise = {}
+    for b in drawn:
+
+        def single_vs_double(b: Benchmark = b) -> dict[str, Any]:
+            c = change(data.cuda_trace(b, "double"), data.cuda_trace(b, "single"), b)
+            return record(c.change, c.ci)
+
+        rec = reference_cache.get(b, "single-vs-double", single_vs_double)
+        if rec is not None:
+            noise[b.name] = Change.recorded(rec)
+    return noise
+
+
+def change(a: np.ndarray, b_states: np.ndarray, b: Benchmark) -> Change:
+    """The change in markers lost, b_states against a, at the benchmark's
+    tmax (physics_check.compare)."""
+    c = phys.compare(a, b_states, b.cfg.ensemble().tmax_s)
+    return Change(c.loss_change, c.loss_change_ci)
+
+
+def vs_cuda_100k(settings: Settings) -> Column:
+    """Metal against CUDA double on all 100,000 particles of upstream's
+    runs, and CUDA single against double there, by benchmark: the cuda-100k
+    study's summary.json in each of its result folders."""
+    points: dict[str, list[tuple[Mac, Change]]] = {}
+    noise: dict[str, Change] = {}
     for folder in settings.figures.cuda_100k:
         path = data.study_folder(folder) / "summary.json"
         if not path.is_file():
             warn(f"{path}: not found; the 100,000-particle comparisons are left out")
             continue
-        mac = data.study_mac(data.study_folder(folder), settings).label
+        mac = data.study_mac(data.study_folder(folder), settings)
         for bench, case in json.loads(path.read_text()).items():
             for c in case["comparisons"]:
-                if (c["a"], c["b"]) in pairs:
-                    color, marker, hollow, text = pairs[(c["a"], c["b"])]
-                    found.setdefault(bench, []).append(
-                        Interval(
-                            f"{text.format(mac=mac)}, {CUDA_100K}",
-                            c["loss_change"],
-                            tuple(c["loss_change_ci"]),
-                            color,
-                            marker,
-                            hollow,
-                        )
-                    )
-    return found
+                found = Change(c["loss_change"], tuple(c["loss_change_ci"]))
+                if (c["a"], c["b"]) == ("CUDA double", "Metal single"):
+                    points.setdefault(bench, []).append((mac, found))
+                elif (c["a"], c["b"]) == ("CUDA double", "CUDA single"):
+                    noise[bench] = found
+    return Column(f"Metal vs CUDA double\n({CUDA_100K} particles)", points, noise)
