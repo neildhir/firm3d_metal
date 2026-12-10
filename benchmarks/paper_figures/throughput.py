@@ -19,8 +19,10 @@ from tooling.plotting import conservation as cons
 CAPPED_MARK = r"$^\dagger$"  # on a speedup whose CPU leg ran on fewer ranks than cores
 CAPPED_LABEL = CAPPED_MARK + r"\,CPU on fewer MPI ranks than cores (memory cap)"
 COLUMNS = 3  # scaling cells per row
-CELL_IN = 3.1  # height of one row of scaling cells, main and foot panels [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
+CELLS_LEGEND_IN = (
+    0.25  # below the scaling cells, whose margin already clears their labels [in]
+)
 BAR_IN = 0.11  # thickness of one Mac's bar [in]
 BAR_GAP_IN = 0.06  # space between two benchmarks' bars [in]
 VALUE_PAD = 0.01  # gap between a bar's end and its value, fraction of the x range
@@ -188,10 +190,7 @@ def scaling(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     """Wall time against the number of particles (main panel) and the
     speedup (foot), one cell per benchmark, COLUMNS to a row."""
     names = settings.figures.scaling
-    nrows = -(-len(names) // COLUMNS)
-    fig, grid = style.cells(
-        settings.layout, len(names), COLUMNS, CELL_IN * nrows + LEGEND_IN
-    )
+    fig, grid = style.cells(settings.layout, len(names), COLUMNS, CELLS_LEGEND_IN)
     drawn = [data.benchmark(n, settings) for n in names]
     shown = set()
     for (top, foot), b in zip(grid, drawn, strict=False):

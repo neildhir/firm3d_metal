@@ -9,9 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from paper_figures import data, reference_cache, style
@@ -20,7 +18,6 @@ from paper_figures.settings import Mac, Settings
 from tooling.analysis import physics_check as phys
 from tooling.plotting.common import warn
 
-CELL_IN = 3.1  # height of one row of loss-curve cells, main and foot panels [in]
 LEGEND_IN = 0.45  # room for the legend below the axes [in]
 FOREST_ROW_IN = 0.26  # height of one benchmark's row in the loss-agreement figure [in]
 FOREST_EXTRA_IN = 0.85  # its titles, axis labels and legend [in]
@@ -39,21 +36,13 @@ def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     nrows = math.ceil(len(names) / COLUMNS)
     full = nrows * COLUMNS == len(names)  # no spare cell: the legend goes below
     fig, grid = style.cells(
-        settings.layout,
-        len(names),
-        COLUMNS,
-        CELL_IN * nrows + (LEGEND_IN if full else 0.0),
+        settings.layout, len(names), COLUMNS, LEGEND_IN if full else 0.0
     )
     drawn = [data.benchmark(n, settings) for n in names]
     shown = {m.mac for b in drawn for m in b.macs}
     several = len(shown) > 1
     with_cuda = with_noise = False
-
-    def look(leg: str, mac: Mac | None) -> dict[str, Any]:
-        if several and mac is not None:
-            return style.stacked(leg, style.mac_marker(settings.macs, mac))
-        return style.stacked(leg)
-
+    look = stacked_look(settings, several)
     for (top, foot), b in zip(grid, drawn, strict=False):
         with_cuda |= draw_loss_curves(top, b, look)
         with_noise |= draw_loss_difference(foot, b, settings, several)
@@ -63,27 +52,13 @@ def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         top.set_ylabel(r"Fraction lost")
         foot.set_ylabel(r"Metal $-$ CPU")
     backends = ("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal")
-    handles: list[Artist] = [
-        Line2D(
-            [], [], label=style.BACKENDS[b][0], **style.legend_line(style.stacked(b))
-        )
-        for b in backends
-    ]
+    handles = style.stacked_handles(backends)
     if with_noise:
         handles.append(LOSS_NOISE_PATCH)
     if several:
-        handles += [
-            Line2D(
-                [],
-                [],
-                color=style.NEUTRAL,
-                linestyle="none",
-                marker=style.mac_marker(settings.macs, m),
-                label=m.label,
-            )
-            for m in settings.macs
-            if m in shown
-        ]
+        handles += style.mac_handles(
+            [m for m in settings.macs if m in shown], settings.macs
+        )
     spare = grid[len(drawn) :]
     for top, foot in spare:
         top.axis("off")
@@ -96,18 +71,29 @@ def loss_curves(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     return data.sources(*drawn)
 
 
+def stacked_look(
+    settings: Settings, several: bool
+) -> Callable[[str, Mac | None], dict[str, Any]]:
+    """draw_loss_curves' look for figure 3's style (style.stacked): each
+    Mac's marker on its curves if several Macs are shown."""
+
+    def look(leg: str, mac: Mac | None) -> dict[str, Any]:
+        if several and mac is not None:
+            return style.stacked(leg, style.mac_marker(settings.macs, mac))
+        return style.stacked(leg)
+
+    return look
+
+
 def draw_loss_curves(
     ax: Axes,
     b: Benchmark,
     look: Callable[[str, Mac | None], dict[str, Any]],
 ) -> bool:
-    """One benchmark's loss curves, CPU then Metal per Mac, then CUDA
-    double's, each in look(leg, its Mac, None for CUDA); whether CUDA's was
-    drawn."""
+    """One benchmark's loss curves, each in look(leg, its Mac, None for
+    CUDA), drawn CUDA double's, then CPU (per Mac), then Metal (per Mac) on
+    top, its thin line over the others; whether CUDA's was drawn."""
     tmax = b.cfg.ensemble().tmax_s
-    for m in b.macs:
-        for leg, (times, lost) in backend_loss_curves(m, tmax).items():
-            ax.step(times, lost, where="post", **look(leg, m.mac))
 
     def cuda_curve() -> dict[str, list[float]]:
         times, lost = data.loss_curve(data.cuda_trace(b, "double"), tmax)
@@ -116,6 +102,11 @@ def draw_loss_curves(
     curve = reference_cache.get(b, "loss-curve", cuda_curve)
     if curve is not None:
         ax.step(curve["times"], curve["fraction"], where="post", **look("cuda", None))
+    curves = [(m.mac, backend_loss_curves(m, tmax)) for m in b.macs]
+    for mac, by_leg in curves:
+        ax.step(*by_leg["cpu"], where="post", **look("cpu", mac))
+    for mac, by_leg in curves:
+        ax.step(*by_leg["metal"], where="post", **look("metal", mac))
     ax.set_xscale("log")
     ax.set_yscale("log")
     return curve is not None
@@ -166,7 +157,7 @@ def draw_loss_difference(
             change,
             where="post",
             color=style.NEUTRAL,
-            lw=style.BACKENDS["metal"][3] * style.STACK_WIDTH,
+            lw=style.DIFFERENCE_WIDTH,
             **marker,
         )
     ax.axhline(0.0, color=style.NEUTRAL, linewidth=style.FAINT_WIDTH, alpha=style.FAINT)

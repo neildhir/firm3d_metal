@@ -49,12 +49,13 @@ def collisions(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     shown = draw_shifts(bottom, shifts, settings)
     style.legend_below(
         fig,
-        backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
         macs=[m for m in settings.macs if m in set(macs) | shown]
         if len(set(macs) | shown) > 1
         else (),
         all_macs=settings.macs,
-        overlaid=True,
+        extra=style.stacked_handles(
+            ("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal")
+        ),
     )
     style.save(fig, out, "collisions")
     return data.sources(dist, *[b for b in shifts if b is not dist])
@@ -98,18 +99,14 @@ def draw_distributions(
             if hist is None
             else hist["edges"]
         )
-        for v, (_, leg, mac) in zip(variables, curves, strict=True):
-            step_histogram(
-                ax, v[key], bins, **style.trace(leg, settings.macs, mac, several)
-            )
-        if hist is not None:  # last and thinnest, over the others
-            step_density(
-                ax,
-                hist["density"],
-                bins,
-                **style.overlay("cuda"),
-            )
+        if hist is not None:  # first, wide and faint, under the others
+            step_density(ax, hist["density"], bins, **style.stacked("cuda"))
             drew_cuda = True
+        for leg in ("cpu", "metal"):  # Metal last, thin, over the CPU
+            for v, (_, trace_leg, mac) in zip(variables, curves, strict=True):
+                if trace_leg == leg:
+                    marker = style.mac_marker(settings.macs, mac) if several else None
+                    step_histogram(ax, v[key], bins, **style.stacked(leg, marker))
         ax.set_xlabel(VARIABLES[key])
     axes[0].set_ylabel(r"Probability density")
     axes[0].set_title(settings.short_name(b.name), loc="left")
