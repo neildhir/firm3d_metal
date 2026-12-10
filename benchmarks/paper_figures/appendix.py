@@ -146,23 +146,26 @@ def caption(b: Benchmark) -> str:
     if b.cfg.kind == "conservation":
         sweep = b.cfg.sweep()
         return (
-            f"Left: median $p_\\eta$ drift against solver tolerance. Right: drift "
-            f"against tracing wall time, every table resolution and tolerance "
-            f"(faint) and each backend's front. {thousands(sweep.nparticles)} "
-            f"markers, $t_\\mathrm{{max}} = {b.cfg.tracing.tmax_s * 1e3:g}$\\,ms."
+            f"Left: median drift of $p_\\eta$ against the integrator's "
+            f"tolerance. Right: median drift against tracing wall time for every "
+            f"field-table "
+            f"resolution and tolerance (faint); the line joins each backend's "
+            f"runs that no other run beats on both time and drift. "
+            f"{thousands(sweep.nparticles)} particles, traced for "
+            f"{b.cfg.tracing.tmax_s * 1e3:g}\\,ms."
         )
     if b.cfg.kind in COLLISION_KINDS:
-        physics = "speed at $t_\\mathrm{max}$ of the confined particles"
+        physics = "speed at $t_\\mathrm{max}$ of the particles still confined"
     elif any_lost(b):
-        physics = "loss fraction against time"
+        physics = "fraction of particles lost against time"
     else:
-        physics = "radial label at $t_\\mathrm{max}$ (no marker lost)"
+        physics = "radial position at $t_\\mathrm{max}$ (no particle is lost)"
     val = b.cfg.ensemble()
     return (
-        f"Left: wall time against ensemble size. Middle: speedup, CPU over "
-        f"Metal. Right: {physics}, validation ensemble of "
+        f"Left: wall time against the number of particles traced. Middle: "
+        f"speedup, CPU wall time over Metal's. Right: {physics}, for the "
         f"{thousands(val.nparticles)} particles traced for "
-        f"{val.tmax_s * 1e3:g}\\,ms."
+        f"{val.tmax_s * 1e3:g}\\,ms to compare the CPU and Metal results."
     )
 
 

@@ -60,6 +60,8 @@ BACKENDS = {  # leg -> legend text, colour, line style, width [pt]
 # by Mac, in the config's order; the square and the diamond are left to the
 # ensemble sizes of the forest plots
 MAC_MARKERS = ("o", "^", "v", "P", "X", "*")
+# a Mac's Metal bars, by its place in the config: solid, then dotted, ...
+MAC_HATCHES = ("", "...", "ooo")
 SPARSE_MARKERS = 0.12  # spacing of markers on dense curves, fraction of the axes
 
 # the paper's names for the precisions (Float64 and Float32 introduced once
@@ -125,6 +127,24 @@ def backend(leg: str) -> dict[str, Any]:
 def mac_marker(macs: Sequence[Mac], mac: Mac) -> str:
     """The Mac's marker, fixed by its place in the config."""
     return MAC_MARKERS[list(macs).index(mac) % len(MAC_MARKERS)]
+
+
+def mac_hatch(macs: Sequence[Mac], mac: Mac) -> str:
+    """The hatching of the Mac's Metal bars, fixed by its place in the config."""
+    return MAC_HATCHES[list(macs).index(mac) % len(MAC_HATCHES)]
+
+
+def bar_look(colour: str, hatch: str) -> dict[str, Any]:
+    """A bar's fill: solid in its colour without a hatch, else its hatch in
+    its colour on white."""
+    if not hatch:
+        return {"facecolor": colour, "edgecolor": colour, "linewidth": 0.6}
+    return {
+        "facecolor": WHITE,
+        "edgecolor": colour,
+        "hatch": hatch,
+        "linewidth": 0.6,
+    }
 
 
 def points(leg: str, macs: Sequence[Mac], mac: Mac) -> dict[str, Any]:

@@ -80,7 +80,7 @@ def draw_losses_vs_resolution(
     results: dict[str, dict[str, conv_report.RunResult]],
     names: dict[str, str],
 ) -> None:
-    """Markers lost [%] against table resolution, exact 95% intervals; scan
+    """Particles lost [%] against table resolution, exact 95% intervals; scan
     runs joined, runs off the scan open."""
     fig, axes = style.figure(
         settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
@@ -104,7 +104,7 @@ def draw_losses_vs_resolution(
         ax.minorticks_off()
         ax.set_xlabel(r"Field-table cells per dimension")
         ax.set_title(names[name])
-    axes[0].set_ylabel(r"Markers lost by $t_\mathrm{max}$ [\%]")
+    axes[0].set_ylabel(r"Particles lost by $t_\mathrm{max}$ [\%]")
 
     def off_scan(colour: str, marker: str, label: str) -> Line2D:
         return Line2D(
@@ -229,7 +229,7 @@ def draw_convergence_comparisons(
         ax.set_ylim(len(pairs) - 0.5, -0.5)
         ax.tick_params(axis="y", length=0)
         ax.grid(axis="y", visible=False)
-        ax.set_xlabel(r"Change in markers lost [\%]")
+        ax.set_xlabel(r"Change in particles lost [\%]")
         ax.set_title(names[name])
     style.legend_below(
         fig,
@@ -294,7 +294,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         ax.set_xscale("log")
         ax.set_xlabel(r"Time [s]")
         ax.set_title(s.cases.get(case.name, case.name))
-    axes[0].set_ylabel(r"Markers lost [\%]")
+    axes[0].set_ylabel(r"Particles lost [\%]")
     style.legend_below(
         fig,
         extra=[
@@ -402,7 +402,7 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     right.set_ylim(len(rows) - 0.5, -0.5)
     right.tick_params(axis="y", length=0)
     right.grid(axis="y", visible=False)
-    right.set_xlabel(r"Change in markers lost, Metal against CPU [\%]")
+    right.set_xlabel(r"Change in particles lost, Metal against CPU [\%]")
     style.legend_below(
         fig,
         backends=("cpu", "metal"),
