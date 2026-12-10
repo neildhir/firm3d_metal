@@ -32,7 +32,9 @@ from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.axis import Axis
 from matplotlib.spines import Spine
+from matplotlib.ticker import FuncFormatter
 
 from paper_figures.settings import Layout, Mac
 from tooling.plotting.common import (  # one encoding for pages and paper
@@ -54,6 +56,7 @@ OVERLAY_ALPHA = 0.35
 # ones below show through; and wider than BACKENDS' lines, by STACK_WIDTH
 STACK_ALPHAS = {"cpu": 1.0, "metal": 0.75, "cuda": 0.5}
 STACK_WIDTH = 1.2
+TIMES = r"{\!\times}"  # "times faster", pulled in against its number (LaTeX math)
 CELL_ASPECT = 1.0  # a cell's main panel: height over width (square)
 CELL_FOOT = 0.5  # its foot panel's height, over the main panel's
 FAINT_WIDTH = 0.6  # line width of what sits behind [pt]
@@ -195,6 +198,13 @@ def stacked(leg: str, marker: str | None = None) -> dict[str, Any]:
             "markerfacecolor": colour,
         }
     return kw
+
+
+def times_ticks(axis: Axis) -> None:
+    """Label a speedup axis's ticks as factors, 20x, 40x, ...; 0 stays bare."""
+    axis.set_major_formatter(
+        FuncFormatter(lambda v, _: "0" if v == 0 else f"${v:g}{TIMES}$")
+    )
 
 
 def cells(

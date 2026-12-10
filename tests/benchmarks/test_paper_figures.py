@@ -399,7 +399,7 @@ class TestSpeedupOverview(unittest.TestCase):
         self.assertEqual({b.get_hatch() for b in bars}, {None})
         self.assertTrue(all(b.get_x() == 0.0 for b in bars))  # linear, from 0
         texts = [t.get_text() for t in ax.texts]
-        self.assertIn(throughput.bar_value(CPU_WALL_SCALE, r"{\!\times}"), texts)
+        self.assertIn(throughput.bar_value(CPU_WALL_SCALE, style.TIMES), texts)
         # the conservation run's CPU leg ran on 8 of 10 cores: daggered
         self.assertEqual(sum(t.endswith(throughput.CAPPED_MARK) for t in texts), 1)
         (legend,) = fig.legends
@@ -433,7 +433,7 @@ class TestSpeedupOverview(unittest.TestCase):
             [None, style.MAC_HATCHES[1]],
         )
         self.assertIn(
-            throughput.bar_value(20.0, r"{\!\times}"), [t.get_text() for t in ax.texts]
+            throughput.bar_value(20.0, style.TIMES), [t.get_text() for t in ax.texts]
         )
         (legend,) = fig.legends
         labels = [t.get_text() for t in legend.get_texts()]
@@ -644,6 +644,15 @@ class TestReferenceCache(unittest.TestCase):
 
 
 class TestHelpers(unittest.TestCase):
+    def test_speedup_ticks_read_as_factors(self) -> None:
+        fig, ax = plt.subplots()
+        style.times_ticks(ax.yaxis)
+        label = ax.yaxis.get_major_formatter()
+        self.assertEqual(label(0.0, 0), "0")
+        self.assertEqual(label(20.0, 1), f"$20{style.TIMES}$")
+        self.assertEqual(label(2.5, 2), f"$2.5{style.TIMES}$")
+        plt.close(fig)
+
     def test_loss_difference_steps_at_every_loss_time_of_either(self) -> None:
         cpu = (np.array([1.0, 3.0]), np.array([0.1, 0.2]))
         metal = (np.array([2.0]), np.array([0.1]))
