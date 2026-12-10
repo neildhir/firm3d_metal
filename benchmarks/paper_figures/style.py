@@ -1,21 +1,23 @@
 """One look for every paper figure: LaTeX text, the legend below the axes,
-and an encoding that never rests on colour alone.
+and an encoding that never rests on hue alone.
 
 Colours are the Okabe-Ito palette, as ggthemes' colorblind_pal gives it
 (https://jrnold.github.io/ggthemes/reference/colorblind.html, the values from
-ggthemes' data-raw/theme-data/colorblind.yml): CPU Blue, Metal Vermillion,
-CUDA Bluish Green, what is neither backend Black; Yellow is not used (too
-pale on white). Colour alone does not suffice: a reader with no colour vision
-sees only lightness, in which Vermillion (L* 54) and Bluish Green (L* 58) are
-one grey. So every series also differs in something other than colour:
+ggthemes' data-raw/theme-data/colorblind.yml): CPU Blue, Metal Orange, CUDA
+Bluish Green, what is neither backend Black; Yellow is not used (too pale on
+white). A reader with no colour vision sees only lightness, so every series
+also differs in something besides hue:
 
-- a backend by line style and width (CPU solid and widest, Metal dashed,
-  CUDA dotted and thinnest; nested, so that coinciding curves all show);
+- CPU and Metal by lightness: both solid and equally wide, CPU dark Blue
+  (L* 46), Metal light Orange (L* 71); where their traces are drawn faint
+  over each other, both are near white and Metal's also carries sparse
+  hollow markers, opaque;
+- CUDA by line style (dotted);
 - a Mac by marker (on every point of a curve of points, and on curves of
   many points only when a figure shows several Macs);
 - a bar by its hatching.
 
-legend_below refuses a legend in which two entries differ only in colour.
+legend_below refuses a legend in which two entries differ only in hue.
 """
 
 from collections.abc import Sequence
@@ -39,17 +41,20 @@ from tooling.plotting.common import (  # one encoding for pages and paper
 )
 
 CPU = PALETTE["Blue"]
-METAL = PALETTE["Vermillion"]
+METAL = PALETTE["Orange"]
 CUDA = PALETTE["Bluish Green"]
 NEUTRAL = PALETTE["Black"]  # what is neither backend: speedups, floors, references
 WHITE = "#ffffff"  # the fill behind hatching: not a data colour
 FAINT = 0.3  # alpha of what sits behind the lines (individual cells, floors)
 ALPHA = 0.7  # lets coincident curves show through one another
+# traces of the same particles by different backends, drawn over each other
+# (loss curves, histograms): faint enough that each shows through the others
+OVERLAY_ALPHA = 0.35
 FAINT_WIDTH = 0.6  # line width of what sits behind [pt]
 
 BACKENDS = {  # leg -> legend text, colour, line style, width [pt]
-    "cpu": ("CPU, FP64", CPU, "-", 2.0),
-    "metal": ("Metal GPU, FP32", METAL, "--", 1.1),
+    "cpu": ("CPU, FP64", CPU, "-", 1.1),
+    "metal": ("Metal GPU, FP32", METAL, "-", 1.1),
     "cuda": ("CUDA A100, FP64", CUDA, ":", 0.9),
 }
 # by Mac, in the config's order; the square and the diamond are left to the
@@ -123,16 +128,48 @@ def mac_marker(macs: Sequence[Mac], mac: Mac) -> str:
 
 
 def points(leg: str, macs: Sequence[Mac], mac: Mac) -> dict[str, Any]:
-    """A backend's curve of a few points, each marked with the Mac's marker."""
-    return backend(leg) | {"marker": mac_marker(macs, mac), "alpha": ALPHA}
+    """A backend's curve of a few points, each marked with the Mac's marker:
+    the line at ALPHA (in its colour), the markers opaque, so that they keep
+    the backend's full lightness (CPU's and Metal's lines at ALPHA are
+    closer in lightness than MIN_LIGHTNESS_GAP)."""
+    _, colour, ls, lw = BACKENDS[leg]
+    return {
+        "color": mcolors.to_rgba(colour, ALPHA),
+        "linestyle": ls,
+        "lw": lw,
+        "marker": mac_marker(macs, mac),
+        "markeredgecolor": colour,
+        "markerfacecolor": colour,
+    }
 
 
 def trace(leg: str, macs: Sequence[Mac], mac: Mac, several: bool) -> dict[str, Any]:
-    """A backend's curve of many points (loss curve, histogram); sparse Mac
-    markers on it where the figure shows several Macs."""
-    kw = backend(leg) | {"alpha": ALPHA}
-    if several:
-        kw |= {"marker": mac_marker(macs, mac), "markevery": SPARSE_MARKERS}
+    """A backend's curve of many points (loss curve, histogram), drawn over
+    the other backends' (overlay): Metal's with the Mac's marker, hollow, and
+    CPU's with it, filled, where the figure shows several Macs."""
+    marker = mac_marker(macs, mac) if leg == "metal" or several else None
+    return overlay(leg, marker)
+
+
+def overlay(leg: str, marker: str | None = None) -> dict[str, Any]:
+    """A backend's line drawn over the others' at OVERLAY_ALPHA, the alpha in
+    its colour so that its sparse markers, if any, stay opaque: hollow on
+    Metal's, filled on the others'. At that alpha CPU and Metal are one grey;
+    Metal's markers tell them apart without colour."""
+    _, colour, ls, lw = BACKENDS[leg]
+    kw: dict[str, Any] = {
+        "color": mcolors.to_rgba(colour, OVERLAY_ALPHA),
+        "linestyle": ls,
+        "lw": lw,
+    }
+    if marker is not None:
+        kw |= {
+            "marker": marker,
+            "markevery": SPARSE_MARKERS,
+            "markeredgecolor": colour,
+            "markerfacecolor": "none" if leg == "metal" else colour,
+            "markeredgewidth": lw,
+        }
     return kw
 
 
@@ -143,6 +180,7 @@ def legend_below(
     all_macs: Sequence[Mac] = (),
     extra: Sequence[Artist] = (),
     ncols: int = 4,
+    overlaid: bool = False,
 ) -> None:
     """The figure's legend, below its axes.
 
@@ -158,15 +196,23 @@ def legend_below(
         Further handles (lines, patches), labelled.
     ncols : int
         Most entries per row.
+    overlaid : bool
+        Whether the backends' traces are drawn over each other (overlay):
+        their entries then show them as drawn, faint, Metal's with the
+        first shown Mac's marker.
 
     Raises
     ------
     ValueError
-        If two entries differ only in colour: a reader without colour vision
+        If two entries differ only in hue: a reader without colour vision
         could not tell them apart.
     """
+    marker = (
+        mac_marker(all_macs, (list(macs) or list(all_macs))[0]) if all_macs else "o"
+    )
     handles: list[Artist] = [
-        Line2D([], [], label=BACKENDS[b][0], **backend(b)) for b in backends
+        Line2D([], [], label=BACKENDS[b][0], **legend_look(b, overlaid, marker))
+        for b in backends
     ]
     handles += [
         Line2D(
@@ -187,6 +233,19 @@ def legend_below(
         ncols=min(len(handles), ncols),
         handlelength=2.6,
     )
+
+
+def legend_look(leg: str, overlaid: bool, marker: str) -> dict[str, Any]:
+    """A backend's legend line: as drawn, faint with Metal's marker, if the
+    traces are overlaid, else full strength."""
+    if not overlaid:
+        return backend(leg)
+    return legend_line(overlay(leg, marker if leg == "metal" else None))
+
+
+def legend_line(look: dict[str, Any]) -> dict[str, Any]:
+    """A line's look for its legend entry, which shows a single marker."""
+    return {k: v for k, v in look.items() if k != "markevery"}
 
 
 def data_colours(fig: Figure) -> set[str]:

@@ -9,19 +9,20 @@ from typing import Any
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.lines import Line2D
 
 import make_plots as mp
 from paper_figures import data, reference_cache, style
-from paper_figures.agreement import Interval, draw_forest, record
+from paper_figures.agreement import Change, Column, draw_column, record
 from paper_figures.data import Benchmark, MacRun
-from paper_figures.settings import Settings
+from paper_figures.settings import Mac, Settings
 from tooling.analysis import collision_stats as cs
 from tooling.common import lost_mask
 from tooling.plotting.common import step_density, step_histogram
 from tooling.plotting.common import warn
 
-HEIGHT_IN = 3.6  # the whole figure [in]
+HISTOGRAM_IN = 1.5  # height of the distributions' row [in]
+SHIFT_ROW_IN = 0.3  # height of one benchmark's row of the shifts [in]
+SHIFT_EXTRA_IN = 1.1  # the shifts' titles and axis label, and the legend [in]
 SHIFT_SCALE = 1e4  # speed shifts are plotted in units of 1e-4 v0
 VARIABLES = {  # collision_stats.VARIABLES key -> x label
     "v": r"Speed at $t_\mathrm{max}$, $v/v_0$",
@@ -32,23 +33,28 @@ VARIABLES = {  # collision_stats.VARIABLES key -> x label
 
 def collisions(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     """Distributions (top) and mean-speed shifts (bottom)."""
-    fig = plt.figure(figsize=(settings.layout.text_width_in, HEIGHT_IN))
-    axes = fig.subplot_mosaic([list(VARIABLES), ["shift"] * len(VARIABLES)])
     dist = data.benchmark(settings.figures.collision_distributions, settings)
+    shifts = [data.benchmark(n, settings) for n in settings.figures.collision_shifts]
+    height = HISTOGRAM_IN + SHIFT_ROW_IN * len(shifts) + SHIFT_EXTRA_IN
+    fig = plt.figure(figsize=(settings.layout.text_width_in, height))
+    rows = fig.subfigures(
+        2, 1, squeeze=False, height_ratios=[HISTOGRAM_IN, height - HISTOGRAM_IN]
+    )
+    top, bottom = rows[0, 0], rows[1, 0]
     macs = [m.mac for m in dist.macs]
     several = len(macs) > 1
     with_cuda = draw_distributions(
-        [axes[k] for k in VARIABLES], dist, settings, several
+        list(top.subplots(1, len(VARIABLES))), dist, settings, several
     )
-    shifts = [data.benchmark(n, settings) for n in settings.figures.collision_shifts]
-    legend = draw_shifts(axes["shift"], shifts, settings)
+    shown = draw_shifts(bottom, shifts, settings)
     style.legend_below(
         fig,
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
-        macs=macs if several else (),
+        macs=[m for m in settings.macs if m in set(macs) | shown]
+        if len(set(macs) | shown) > 1
+        else (),
         all_macs=settings.macs,
-        extra=legend,
-        ncols=3,
+        overlaid=True,
     )
     style.save(fig, out, "collisions")
     return data.sources(dist, *[b for b in shifts if b is not dist])
@@ -101,8 +107,7 @@ def draw_distributions(
                 ax,
                 hist["density"],
                 bins,
-                **style.backend("cuda"),
-                alpha=style.ALPHA,
+                **style.overlay("cuda"),
             )
             drew_cuda = True
         ax.set_xlabel(VARIABLES[key])
@@ -118,80 +123,101 @@ def confined_variables(
     return cs.final_variables(states[~lost_mask(states[:, 0], tmax)], v0)
 
 
-def draw_shifts(ax: Axes, benches: list[Benchmark], settings: Settings) -> list[Line2D]:
-    """Paired shift in mean v/v0, with its interval, per benchmark; the
-    legend's handles."""
-    study = cuda_100k_shifts(settings)
-    rows = [shifts(b, settings) + study.get(b.name, []) for b in benches]
-    handles = draw_forest(ax, rows, SHIFT_SCALE)
-    ax.set_yticks(range(len(benches)), [settings.short_name(b.name) for b in benches])
-    ax.set_xlabel(
-        r"Shift in mean $v/v_0$ at $t_\mathrm{max}$, first named minus second "
+def draw_shifts(fig: Any, benches: list[Benchmark], settings: Settings) -> set[Mac]:
+    """Paired shift in mean v/v0, with its interval, a row per benchmark and
+    a panel per comparison: Metal against CPU on the same Mac, against CUDA
+    double on the suite's particles, and on all 100,000; the Macs shown."""
+    columns = [
+        c
+        for c in (
+            Column("Metal vs CPU\n(same Mac)", shifts_vs_cpu(benches), {}),
+            Column(
+                "Metal vs CUDA double\n(suite's particles)", shifts_vs_cuda(benches), {}
+            ),
+            Column(
+                "Metal vs CUDA double\n(100,000 particles)",
+                cuda_100k_shifts(settings),
+                {},
+            ),
+        )
+        if c.points
+    ]
+    names = [b.name for b in benches]
+    axes = fig.subplots(1, len(columns), sharex=True, sharey=True, squeeze=False)[0]
+    for ax, column in zip(axes, columns, strict=True):
+        draw_column(ax, column, names, settings, SHIFT_SCALE)
+        ax.set_title(column.title)
+    axes[0].set_yticks(range(len(names)), [settings.short_name(n) for n in names])
+    axes[len(axes) // 2].set_xlabel(
+        r"Shift in mean $v/v_0$ at $t_\mathrm{max}$, Metal minus the reference "
         r"[$10^{-4}$]"
     )
-    return handles
+    return {mac for c in columns for found in c.points.values() for mac, _ in found}
 
 
-def shifts(b: Benchmark, settings: Settings) -> list[Interval]:
-    """A benchmark's mean-speed shifts: Metal against CPU (each Mac), and
-    against CUDA double where its reference data are here."""
-    tmax, v0 = b.cfg.ensemble().tmax_s, b.cfg.particle.velocity
-    found = []
-    for m in b.macs:
-        cpu, metal = data.final_states(m, "cpu"), data.final_states(m, "metal")
-        found.append(
-            speed_interval(
-                cs.compare(cpu, metal, tmax, v0),
-                f"Metal ({m.mac.label}) vs CPU",
-                style.METAL,
-                style.mac_marker(settings.macs, m.mac),
+def shifts_vs_cpu(benches: list[Benchmark]) -> dict[str, list[tuple[Mac, Change]]]:
+    """By benchmark, Metal's shift in mean v/v0 against the CPU, each Mac's."""
+    found = {}
+    for b in benches:
+        tmax, v0 = b.cfg.ensemble().tmax_s, b.cfg.particle.velocity
+        found[b.name] = [
+            (
+                m.mac,
+                speed_shift(
+                    cs.compare(
+                        data.final_states(m, "cpu"),
+                        data.final_states(m, "metal"),
+                        tmax,
+                        v0,
+                    )
+                ),
             )
-        )
-    n = b.cfg.ensemble().nparticles
-    for m in b.macs:
-
-        def metal_vs_double(m: MacRun = m) -> dict[str, Any]:
-            c = cs.compare(
-                data.cuda_collisional(b), data.final_states(m, "metal"), tmax, v0
-            )
-            v = c.variables["v"]
-            return record(v.mean_shift, v.mean_shift_ci)
-
-        rec = reference_cache.get(b, f"speed-shift/{m.mac.key}", metal_vs_double)
-        if rec is not None:
-            label = f"Metal ({m.mac.label}) vs CUDA double, {n:,}"
-            found.append(Interval.recorded(rec, label, style.CUDA, "s"))
+            for m in b.macs
+        ]
     return found
 
 
-def speed_interval(
-    c: cs.FinalStateComparison, label: str, color: str, marker: str
-) -> Interval:
-    """A final-state comparison's shift in mean v/v0, as an interval."""
+def shifts_vs_cuda(benches: list[Benchmark]) -> dict[str, list[tuple[Mac, Change]]]:
+    """By benchmark, Metal's shift against CUDA double on the suite's
+    particles, where recorded."""
+    found: dict[str, list[tuple[Mac, Change]]] = {}
+    for b in benches:
+        for m in b.macs:
+
+            def metal_vs_double(m: MacRun = m, b: Benchmark = b) -> dict[str, Any]:
+                tmax, v0 = b.cfg.ensemble().tmax_s, b.cfg.particle.velocity
+                cuda = data.cuda_collisional(b)
+                shift = speed_shift(
+                    cs.compare(cuda, data.final_states(m, "metal"), tmax, v0)
+                )
+                return record(shift.change, shift.ci)
+
+            rec = reference_cache.get(b, f"speed-shift/{m.mac.key}", metal_vs_double)
+            if rec is not None:
+                found.setdefault(b.name, []).append((m.mac, Change.recorded(rec)))
+    return found
+
+
+def speed_shift(c: cs.FinalStateComparison) -> Change:
+    """A final-state comparison's shift in mean v/v0 and its interval."""
     v = c.variables["v"]
-    return Interval(label, v.mean_shift, v.mean_shift_ci, color, marker)
+    return Change(v.mean_shift, v.mean_shift_ci)
 
 
-def cuda_100k_shifts(settings: Settings) -> dict[str, list[Interval]]:
-    """By benchmark, the cuda-100k study's Metal-vs-CUDA-double speed shift."""
-    found: dict[str, list[Interval]] = {}
+def cuda_100k_shifts(settings: Settings) -> dict[str, list[tuple[Mac, Change]]]:
+    """By benchmark, the cuda-100k study's Metal-vs-CUDA-double speed shift,
+    each result folder's."""
+    found: dict[str, list[tuple[Mac, Change]]] = {}
     for folder in settings.figures.cuda_100k:
         path = data.study_folder(folder) / "summary.json"
         if not path.is_file():
             warn(f"{path}: not found; the 100,000-particle shifts are left out")
             continue
-        mac = data.study_mac(data.study_folder(folder), settings).label
+        mac = data.study_mac(data.study_folder(folder), settings)
         for bench, case in json.loads(path.read_text()).items():
             for d in case["distributions"]:
                 if (d["a"], d["b"]) == ("CUDA double", "Metal single"):
                     v = d["variables"]["v"]
-                    found.setdefault(bench, []).append(
-                        Interval(
-                            f"Metal ({mac}) vs CUDA double, 100,000",
-                            v["mean_shift"],
-                            tuple(v["mean_shift_ci"]),
-                            style.CUDA,
-                            "D",
-                        )
-                    )
+                    shift = Change(v["mean_shift"], tuple(v["mean_shift_ci"]))
+                    found.setdefault(bench, []).append((mac, shift))
     return found

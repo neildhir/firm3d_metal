@@ -308,6 +308,21 @@ class TestDistinctWithoutColour(unittest.TestCase):
         custom = Line2D([], [], color=pc.C_GPU, linestyle=(0, (8, 2)), label="b")
         pc.check_distinct_without_colour([dashed, custom])
 
+    def test_lightness_of_black_white_and_the_palette(self) -> None:
+        # CIE L* of the Okabe-Ito colours, to the nearest unit (the values
+        # vision.to_lab gives)
+        expected = {"Black": 0, "Blue": 46, "Vermillion": 54, "Orange": 71}
+        for name, l_star in expected.items():
+            self.assertAlmostEqual(
+                pc.lightness(pc.PALETTE[name]), l_star, delta=0.6, msg=name
+            )
+        self.assertAlmostEqual(pc.lightness("#ffffff"), 100.0, places=6)
+
+    def test_a_lightness_gap_tells_lines_apart(self) -> None:
+        dark = Line2D([], [], color=pc.PALETTE["Blue"], label="a")
+        light = Line2D([], [], color=pc.PALETTE["Orange"], label="b")
+        pc.check_distinct_without_colour([dark, light])
+
     def test_colour_alone_is_refused(self) -> None:
         a = Line2D([], [], color=pc.C_CPU, linestyle=(0, (8, 2)), label="a")
         b = Line2D([], [], color=pc.C_GPU, linestyle=(0, (8, 2)), label="b")

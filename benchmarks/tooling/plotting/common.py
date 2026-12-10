@@ -74,6 +74,10 @@ SPARSE_MARKERS = 0.12  # spacing of machine markers on dense curves, of the axes
 ALPHA = 0.7  # lets coincident curves from several machines show through
 LINEWIDTH = 2.0
 LEGEND_HEADER = Line2D([], [], linestyle="none")
+# Legend entries alike but for colour need colours at least this far apart in
+# CIE L*: Blue (46) and Orange (71) pass, Blue and Vermillion (54) do not
+MIN_LIGHTNESS_GAP = 20.0
+LUMINANCE_WEIGHTS = (0.2126, 0.7152, 0.0722)  # of linear sRGB (Rec. 709)
 
 # A timing is "busy" when other processes (its others_cores, tooling/
 # machine.py Stopwatch) left its leg less than this share of the cores the
@@ -484,24 +488,58 @@ def step_density(ax: Axes, density: Any, edges: Any, **kw: Any) -> Line2D:
 def check_distinct_without_colour(
     handles: list[Artist], labels: list[str] | None = None
 ) -> None:
-    """Refuse legend entries that only colour tells apart: a reader without
-    colour vision could not.
+    """Refuse legend entries that only hue tells apart: a reader without
+    colour vision could not. Entries alike in line style, marker and hatch
+    pass only if their colours are at least MIN_LIGHTNESS_GAP apart in
+    lightness, which such a reader sees.
 
     Raises
     ------
     ValueError
-        If two handles look the same but for colour.
+        If two handles look the same but for a colour of similar lightness.
     """
     names = labels or [str(h.get_label()) for h in handles]
-    seen: dict[tuple, str] = {}
+    seen: dict[tuple, list[tuple[str, float]]] = {}
     for h, label in zip(handles, names, strict=True):
-        key = look(h)
-        if key in seen:
-            raise ValueError(
-                f"legend entries {seen[key]!r} and {label!r} differ only in "
-                "colour; give one a line style, marker or hatch of its own"
-            )
-        seen[key] = label
+        key, grey = look(h), lightness(handle_colour(h))
+        for other, other_grey in seen.get(key, []):
+            if abs(grey - other_grey) < MIN_LIGHTNESS_GAP:
+                raise ValueError(
+                    f"legend entries {other!r} and {label!r} differ only in "
+                    f"colour, and by {abs(grey - other_grey):.0f} < "
+                    f"{MIN_LIGHTNESS_GAP:.0f} in lightness (CIE L*); give one a "
+                    "line style, marker, hatch or lightness of its own"
+                )
+        seen.setdefault(key, []).append((label, grey))
+
+
+def handle_colour(h: Artist) -> Any:
+    """The colour a legend handle is drawn in, with its alpha: a line's, a
+    patch's face.
+
+    Raises
+    ------
+    TypeError
+        For a handle that is neither a line nor a patch.
+    """
+    if isinstance(h, Line2D):
+        return mcolors.to_rgba(h.get_color(), h.get_alpha())
+    if isinstance(h, Patch):
+        return h.get_facecolor()
+    raise TypeError(f"legend handle of type {type(h).__name__}")
+
+
+def lightness(colour: Any) -> float:
+    """CIE L* (0 black to 100 white) of an sRGB colour (D65) as drawn on
+    white, its alpha blended in: all a reader without colour vision sees of
+    it."""
+    *rgb, alpha = mcolors.to_rgba(colour)
+    linear = [
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        for c in (1 - alpha * (1 - c) for c in rgb)
+    ]
+    y = sum(w * c for w, c in zip(LUMINANCE_WEIGHTS, linear, strict=True))
+    return 116 * y ** (1 / 3) - 16 if y > (6 / 29) ** 3 else (29 / 3) ** 3 * y
 
 
 def dash_pattern(line: Line2D) -> tuple:

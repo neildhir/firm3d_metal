@@ -72,6 +72,7 @@ def draw(b: Benchmark, settings: Settings, out: Path, name: str) -> None:
         backends=("cpu", "metal", "cuda") if with_cuda else ("cpu", "metal"),
         macs=[m.mac for m in b.macs],  # marked on every scaling point
         all_macs=settings.macs,
+        overlaid=True,  # the physics panel's traces
     )
     style.save(fig, out, name)
 

@@ -12,14 +12,25 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
 import make_paper_figures as mpf
 import make_plots as mp
+from matplotlib.artist import Artist
+from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
 
-from paper_figures import data, latex, reference_cache, style, throughput, vision
+from paper_figures import (
+    agreement,
+    data,
+    latex,
+    reference_cache,
+    style,
+    throughput,
+    vision,
+)
 from paper_figures import settings as paper_settings
 from tests.benchmarks.support import (
     N,
@@ -278,13 +289,47 @@ class TestColourVision(unittest.TestCase):
         for name, colours in used.items():
             self.assertLessEqual(colours, palette, f"{name}: {colours - palette}")
 
-    def test_legend_entries_differing_only_in_colour_are_refused(self) -> None:
+    def test_legend_entries_differing_only_in_hue_are_refused(self) -> None:
         a = Line2D([], [], color=style.CPU, linestyle="-", label="a")
-        b = Line2D([], [], color=style.METAL, linestyle="-", label="b")
+        b = Line2D([], [], color=style.PALETTE["Vermillion"], linestyle="-", label="b")
         with self.assertRaisesRegex(ValueError, "differ only in colour"):
             pc.check_distinct_without_colour([a, b])
-        dashed = Line2D([], [], color=style.METAL, linestyle="--", label="c")
+        dashed = Line2D([], [], color=b.get_color(), linestyle="--", label="c")
         pc.check_distinct_without_colour([a, dashed])
+
+    def test_cpu_and_metal_differ_in_lightness(self) -> None:
+        # both solid and equally wide: told apart by lightness alone
+        cpu, metal = (
+            Line2D([], [], label=style.BACKENDS[b][0], **style.backend(b))
+            for b in ("cpu", "metal")
+        )
+        handles: list[Artist] = [cpu, metal]
+        pc.check_distinct_without_colour(handles)
+        self.assertEqual(cpu.get_linestyle(), metal.get_linestyle())
+        self.assertEqual(cpu.get_linewidth(), metal.get_linewidth())
+
+    def test_faint_cpu_and_metal_need_metals_markers(self) -> None:
+        # at OVERLAY_ALPHA both lines are near white: lightness no longer
+        # tells them apart, Metal's hollow markers do
+        bare: list[Artist] = [
+            Line2D([], [], label=leg, **style.overlay(leg)) for leg in ("cpu", "metal")
+        ]
+        with self.assertRaisesRegex(ValueError, "differ only in colour"):
+            pc.check_distinct_without_colour(bare)
+        marked: list[Artist] = [
+            Line2D([], [], label=leg, **style.legend_look(leg, True, "o"))
+            for leg in ("cpu", "metal")
+        ]
+        pc.check_distinct_without_colour(marked)
+
+    def test_metal_traces_carry_opaque_hollow_markers(self) -> None:
+        settings = paper_settings.load(mp.BENCH_DIR / "paper_figures" / "config.yaml")
+        mac = settings.macs[0]
+        metal = style.trace("metal", settings.macs, mac, several=False)
+        self.assertEqual(metal["markerfacecolor"], "none")
+        self.assertEqual(metal["markeredgecolor"], style.METAL)  # opaque
+        self.assertAlmostEqual(metal["color"][3], style.OVERLAY_ALPHA)
+        self.assertNotIn("marker", style.trace("cpu", settings.macs, mac, False))
 
     def test_white_and_black_survive_every_deficiency(self) -> None:
         for kind in vision.DEFICIENCIES:
@@ -300,6 +345,27 @@ class TestColourVision(unittest.TestCase):
         for colour in style.PALETTE.values():
             seen = vision.simulate(vision.hex_rgb(colour), "achromatopsia")
             self.assertAlmostEqual(float(np.ptp(seen)), 0.0, places=12, msg=colour)
+
+
+class TestLossAgreement(unittest.TestCase):
+    def test_a_benchmark_without_a_comparison_leaves_its_row_empty(self) -> None:
+        settings = paper_settings.load(mp.BENCH_DIR / "paper_figures" / "config.yaml")
+        mac = settings.macs[0]
+        column = agreement.Column(
+            "Metal vs CUDA double",
+            {"b": [(mac, agreement.Change(0.01, (-0.02, 0.04)))]},
+            {"b": agreement.Change(0.0, (-0.01, 0.01))},
+        )
+        fig, (ax,) = style.figure(settings.layout, 2.0)
+        agreement.draw_column(ax, column, ["a", "b"], settings, agreement.PERCENT)
+        (bar,) = ax.containers
+        assert isinstance(bar, ErrorbarContainer)
+        data_line = bar.lines[0]
+        assert data_line is not None
+        y = np.asarray(data_line.get_ydata())
+        self.assertEqual(float(y[0]), 1.0)  # b's row, not a's
+        self.assertEqual(len(ax.collections), 1 + 1)  # b's band and its bar's line
+        plt.close(fig)
 
 
 class TestSettings(unittest.TestCase):

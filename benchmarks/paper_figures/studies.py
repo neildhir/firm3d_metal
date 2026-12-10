@@ -13,15 +13,17 @@ tooling/outside, tooling/analysis/physics_check.py).
 """
 
 import textwrap
+from typing import Any
 from pathlib import Path
 
 import numpy as np
+from matplotlib import colors as mcolors
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from paper_figures import data, style
-from paper_figures.settings import Settings
+from paper_figures.settings import Mac, Settings
 from tooling import common as bc
 from tooling.analysis import physics_check as phys
 from tooling.convergence import report as conv_report
@@ -38,21 +40,22 @@ LABEL_WIDTH = 45  # characters per line of a comparison's label
 CURVE_POINTS = 400  # times of an outside-code loss curve, log-spaced
 CURVE_TMIN_S = 1.0e-6  # start of an outside-code loss curve [s]
 BAND_ALPHA = 0.12  # of the exact 95% bands behind the loss curves
-# the outside codes' traces, by label, after the CPU's and Metal's colours
-OTHER_COLOURS = (  # palette colours of the outside codes' traces, in order
+# FIRM3D's traces in the outside-code study, by label: drawn as the backends
+FIRM3D_TRACES = {"firm3d-cpu": "cpu", "firm3d-gpu": "metal"}
+# the outside codes' traces, in the config's order: palette colours other than
+# the backends', and line styles no two alike and none solid, so that each
+# reads without colour (Sky Blue and Orange share a grey)
+OTHER_COLOURS = (
     style.PALETTE["Reddish Purple"],
     style.PALETTE["Sky Blue"],
-    style.PALETTE["Orange"],
+    style.PALETTE["Vermillion"],
     style.PALETTE["Black"],
 )
-# line styles of the outside-code traces, in the config's order: no two alike,
-# so that each trace reads without colour (Sky Blue and Orange share a grey)
-TRACE_STYLES = ("-", "--", "-.", ":", (0, (6, 1.5, 1, 1.5, 1, 1.5)), (0, (1, 2)))
+OTHER_STYLES = ("--", "-.", ":", (0, (6, 1.5, 1, 1.5, 1, 1.5)), (0, (1, 2)))
 # in the convergence scans, a backend's marker beside its line style
 SCAN_MARKERS = {"cpu": "o", "metal": "s"}
 # in the convergence comparisons: a Metal run compared, or two CPU runs
 COMPARED_MARKERS = {"metal": "o", "cpu": "s"}
-TRACE_WIDTHS = (2.0, 0.5)  # widest and thinnest line of the outside traces [pt]
 OFF_SCAN_MARKERS = {"tol": "^", "table": "D", "nudge": "v"}
 
 
@@ -265,10 +268,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     fig, axes = style.figure(
         settings.layout, PANEL_IN + LEGEND_IN, ncols=len(study.cases)
     )
-    colours = trace_colours(s.traces)
-    styles = dict(zip(s.traces, TRACE_STYLES, strict=False))
-    # widest first, so that coinciding curves all show
-    widths = dict(zip(s.traces, np.linspace(*TRACE_WIDTHS, len(s.traces)), strict=True))
+    looks = trace_looks(s.traces, settings)
     for ax, case in zip(axes, study.cases.values(), strict=True):
         traces = outside_report.load_case(folder, case).traces
         times = np.geomspace(CURVE_TMIN_S, case.tmax_s, CURVE_POINTS)
@@ -280,10 +280,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
                 times,
                 100 * frac,
                 where="post",
-                color=colours[label],
-                lw=widths[label],
-                linestyle=styles[label],
-                alpha=style.ALPHA,
+                **looks[label],
             )
             ax.fill_between(
                 times,
@@ -291,7 +288,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
                 100 * high,
                 step="post",
                 lw=0,
-                color=colours[label],
+                color=looks[label]["color"],
                 alpha=BAND_ALPHA,
             )
         ax.set_xscale("log")
@@ -301,14 +298,7 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     style.legend_below(
         fig,
         extra=[
-            Line2D(
-                [],
-                [],
-                color=colours[label],
-                lw=widths[label],
-                linestyle=styles[label],
-                label=name,
-            )
+            Line2D([], [], **style.legend_line(looks[label]), label=name)
             for label, name in s.traces.items()
         ],
         ncols=3,
@@ -317,12 +307,45 @@ def outside_code(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     return [{"run": s.results, "commit": None}]
 
 
-def trace_colours(traces: dict[str, str]) -> dict[str, str]:
-    """FIRM3D's CPU and Metal traces in the backends' colours, the outside
-    codes' in the rest, in the config's order."""
-    fixed = {"firm3d-cpu": style.CPU, "firm3d-gpu": style.METAL}
-    others = iter(OTHER_COLOURS)
-    return {label: fixed.get(label) or next(others) for label in traces}
+def trace_looks(
+    traces: dict[str, str], settings: Settings
+) -> dict[str, dict[str, Any]]:
+    """Each trace's look, all drawn over one another (style.overlay): FIRM3D's
+    CPU and Metal traces as those backends' (Metal's with the study Mac's
+    marker), the outside codes' in the other colours and line styles, in the
+    config's order; all as wide as Metal's line.
+
+    Raises
+    ------
+    ValueError
+        If there are more outside traces than colours or line styles.
+    """
+    others = [label for label in traces if label not in FIRM3D_TRACES]
+    if len(others) > min(len(OTHER_COLOURS), len(OTHER_STYLES)):
+        raise ValueError(
+            f"{len(others)} outside-code traces; at most "
+            f"{min(len(OTHER_COLOURS), len(OTHER_STYLES))} have a look"
+        )
+    looks = {
+        label: style.trace(leg, settings.macs, study_mac(settings), False)
+        for label, leg in FIRM3D_TRACES.items()
+    }
+    width = style.backend("metal")["lw"]
+    for label, colour, ls in zip(others, OTHER_COLOURS, OTHER_STYLES, strict=False):
+        looks[label] = {
+            "color": mcolors.to_rgba(colour, style.OVERLAY_ALPHA),
+            "linestyle": ls,
+            "lw": width,
+        }
+
+    return {label: looks[label] for label in traces}
+
+
+def study_mac(settings: Settings) -> Mac:
+    """The Mac the outside-code and fresh-sample studies ran on: their
+    result files record none, and their folders name the first Mac's
+    hardware (Mac16-1_M4-10gpu)."""
+    return settings.macs[0]
 
 
 def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
@@ -335,11 +358,14 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
         for leg in ("cpu", "metal")
     }
     suite = data.benchmark(s.benchmark, settings)
+    mac = study_mac(settings)
     tmax = suite.cfg.ensemble().tmax_s
     fig, (left, right) = style.figure(settings.layout, PANEL_IN + LEGEND_IN, ncols=2)
     for leg in ("cpu", "metal"):
         times, lost = data.loss_curve(fresh[leg], tmax)
-        left.step(times, lost, where="post", **style.backend(leg), alpha=style.ALPHA)
+        left.step(
+            times, lost, where="post", **style.trace(leg, settings.macs, mac, False)
+        )
     left.set_xscale("log")
     left.set_yscale("log")
     left.set_xlabel(r"Time [s]")
@@ -377,6 +403,12 @@ def saw_nok_fresh(settings: Settings, out: Path) -> list[dict[str, str | None]]:
     right.tick_params(axis="y", length=0)
     right.grid(axis="y", visible=False)
     right.set_xlabel(r"Change in markers lost, Metal against CPU [\%]")
-    style.legend_below(fig, backends=("cpu", "metal"))
+    style.legend_below(
+        fig,
+        backends=("cpu", "metal"),
+        macs=[mac],
+        all_macs=settings.macs,
+        overlaid=True,
+    )
     style.save(fig, out, "study_saw_nok_fresh")
     return [{"run": s.results, "commit": None}, *data.sources(suite)]
