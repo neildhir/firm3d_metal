@@ -18,9 +18,9 @@ LEGEND_IN = 0.45  # room for the legend below the axes [in]
 BAR_HEIGHT = 0.8  # of a case's row, shared by its bars
 # every bar differs in its hatching, not only in colour: Metal's by Mac
 # (style.mac_hatch); the A100's cross- and diagonal-hatched
-TRACES = {  # study trace label -> legend text, colour, hatch
-    "CUDA double": ("A100, FP64", style.CUDA, "xxxx"),
-    "CUDA single": ("A100, FP32", style.CUDA, "////"),
+TRACES = {  # study trace label -> legend text, colour, hatch; black (Neil)
+    "CUDA double": ("A100, FP64", style.NEUTRAL, "xxxx"),
+    "CUDA single": ("A100, FP32", style.NEUTRAL, "////"),
 }
 
 
