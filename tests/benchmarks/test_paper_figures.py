@@ -1,0 +1,421 @@
+"""Tests of the paper's figures and tables (make_paper_figures.py), on
+synthetic runs: one loss, one collisional and one conservation benchmark,
+and a synthetic cuda-100k summary, drawn without LaTeX (CI has none)."""
+
+import contextlib
+import io
+import json
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import numpy as np
+import yaml
+
+import make_paper_figures as mpf
+import make_plots as mp
+from matplotlib.lines import Line2D
+
+from paper_figures import data, latex, reference_cache, style, throughput, vision
+from paper_figures import settings as paper_settings
+from tests.benchmarks.support import (
+    N,
+    TMAX,
+    final_states,
+    machine_record,
+    synthetic_survivors,
+    write_collision_run,
+    write_conservation_run,
+    write_loss_run,
+)
+from tooling import survivor_fields as sf
+from tooling.plotting import common as pc
+
+LOSS, COLLISIONS, CONSERVATION = "synth-loss", "synth-collisions", "synth-conservation"
+STUDY = "studies/cuda-100k/results/synthetic"
+FRESH = "studies/fresh/results/synthetic"  # a synthetic fresh-sample study
+# the fork's own filed studies, linked into the synthetic benchmarks folder
+REAL_STUDIES = ("loss-convergence", "outside-code")
+PDFS = (
+    "speedup_overview",
+    "scaling",
+    "metal_by_mac",
+    "loss_curves",
+    "loss_agreement",
+    "collisions",
+    "conservation",
+    "a100",
+    "study_convergence_losses",
+    "study_convergence_comparisons",
+    "study_outside_code",
+    "study_saw_nok_fresh",
+)
+CPU_WALL_SCALE = 7.0  # support.write_loss_run's default: CPU wall over GPU wall
+COMMIT = "0" * 40
+CREATED = "2026-12-09T12:00:00-08:00"  # when the synthetic runs were filed
+
+
+def results_dir(root: Path) -> Path:
+    """Where the synthetic runs are filed under root."""
+    return root / "results"
+
+
+def paper_config(tag: str = "neil") -> dict[str, Any]:
+    """A figure config over the synthetic benchmarks, its Mac the
+    synthetic runs' machine (support.machine_record) under tag."""
+    m = machine_record()
+    return {
+        "layout": {"text_width_in": 6.5, "font_size_pt": 8, "usetex": False},
+        "machines": [
+            {
+                "number": 1,
+                "tag": tag,
+                **{k: m[k] for k in paper_settings.HARDWARE_KEYS},
+            }
+        ],
+        "equilibria": {"synthetic_boozmn.nc": {"name": "Synthetic", "cite": "key"}},
+        "groups": {"losses": "Losses", "collisional": "Collisions", "other": "Other"},
+        "benchmarks": {
+            LOSS: {"name": "loss", "group": "losses"},
+            COLLISIONS: {"name": "collisions", "group": "collisional"},
+            CONSERVATION: {"name": "conservation", "group": "other"},
+        },
+        "figures": {
+            "scaling": [LOSS],
+            "loss_curves": [LOSS],
+            "loss_agreement": [LOSS],
+            "collision_distributions": COLLISIONS,
+            "collision_shifts": [COLLISIONS],
+            "conservation": CONSERVATION,
+            "cuda_100k": [STUDY],
+        },
+        "studies": real_studies_config()
+        | {"saw_nok_fresh": {"results": FRESH, "benchmark": LOSS}},
+    }
+
+
+def real_studies_config() -> dict[str, Any]:
+    """The fork config's loss-convergence and outside-code entries."""
+    fork = yaml.safe_load((mp.BENCH_DIR / "paper_figures" / "config.yaml").read_text())[
+        "studies"
+    ]
+    return {k: fork[k] for k in ("loss_convergence", "outside_code")}
+
+
+def link_real_studies(root: Path) -> None:
+    """The fork's filed studies, linked under root/studies."""
+    (root / "studies").mkdir(exist_ok=True)
+    for name in REAL_STUDIES:
+        (root / "studies" / name).symlink_to(mp.BENCH_DIR / "studies" / name)
+
+
+def write_fresh_sample(root: Path) -> None:
+    """A fresh-sample result folder: CPU and Metal traces of other markers."""
+    folder = root / FRESH
+    folder.mkdir(parents=True)
+    for leg, offset in (("cpu", 5), ("metal", 6)):
+        states = final_states(N, TMAX, lost_fraction=0.1, offset=offset)
+        np.savez_compressed(folder / f"{leg}_final_states.npz", final_states=states)
+
+
+def write_study(root: Path) -> None:
+    """A cuda-100k result folder: one case file and the summary of one
+    collisionless case, Metal 3x slower than the A100 in double."""
+    folder = root / STUDY
+    folder.mkdir(parents=True)
+    case = {"machine": machine_record(), "commit": COMMIT}
+    (folder / f"{LOSS}.json").write_text(json.dumps(case))
+    traces = [
+        {"label": "Metal single", "wall_s": 30.0, "n_lost": 100},
+        {"label": "CUDA double", "wall_s": 10.0, "n_lost": 101},
+        {"label": "CUDA single", "wall_s": 6.0, "n_lost": 99},
+    ]
+    comparison = {
+        "only_a": 5,
+        "only_b": 4,
+        "fate_p": 1.0,
+        "loss_change": -0.01,
+        "loss_change_ci": [-0.05, 0.03],
+    }
+    summary = {
+        LOSS: {
+            "traces": traces,
+            "comparisons": [
+                {"a": "CUDA double", "b": "Metal single", **comparison},
+                {"a": "CUDA double", "b": "CUDA single", **comparison},
+            ],
+            "distributions": [],
+        }
+    }
+    (folder / "summary.json").write_text(json.dumps(summary))
+
+
+def draw(root: Path, config: dict[str, Any]) -> Path:
+    """make_paper_figures.main over the benchmarks laid out under root;
+    returns the output folder."""
+    path = root / "paper.yaml"
+    path.write_text(yaml.safe_dump(config))
+    out = root / "out"
+    with (
+        mock.patch.object(mp, "RESULTS_DIR", root / "results"),
+        mock.patch.object(mp, "BENCH_DIR", root),
+        mock.patch.object(sf, "survivors", synthetic_survivors),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        mpf.main(path, out)
+    return out
+
+
+class TestMakePaperFigures(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        results = results_dir(self.root)
+        created = CREATED
+        write_loss_run(results / LOSS, "run-loss", created=created)
+        write_collision_run(results / COLLISIONS, "run-coll", created=created)
+        write_conservation_run(
+            results / CONSERVATION, "run-cons", created=created, mpi_ranks=8
+        )
+        write_study(self.root)
+        link_real_studies(self.root)
+        write_fresh_sample(self.root)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_draws_every_figure_and_table(self) -> None:
+        out = draw(self.root, paper_config())
+        for name in PDFS:
+            self.assertTrue((out / f"{name}.pdf").is_file(), name)
+        for bench in (LOSS, COLLISIONS, CONSERVATION):
+            self.assertTrue((out / f"app_{bench}.pdf").is_file(), bench)
+        for name in ("tab_machines", "tab_suite", "tab_cuda100k", "results_macros"):
+            self.assertIn("AUTO-GENERATED", (out / f"{name}.tex").read_text())
+        self.assertIn(
+            r"\includegraphics[width=\textwidth]{figures/app_synth-loss.pdf}",
+            (out / "appendix_benchmarks.tex").read_text(),
+        )
+
+    def test_provenance_names_the_runs_each_figure_draws(self) -> None:
+        out = draw(self.root, paper_config())
+        provenance = json.loads((out / "provenance.json").read_text())
+        self.assertEqual(set(provenance["figures"]), set(mpf.FIGURES))
+        self.assertEqual(
+            [s["run"] for s in provenance["figures"]["scaling"]],
+            [f"results/{LOSS}/run-loss"],
+        )
+        self.assertEqual(
+            provenance["figures"]["a100"], [{"run": STUDY, "commit": COMMIT}]
+        )
+        self.assertIn("commit", provenance["fork"])
+
+    def test_macros_carry_the_runs_numbers(self) -> None:
+        macros = (draw(self.root, paper_config()) / "results_macros.tex").read_text()
+        # identical CPU and GPU traces: no change in markers lost
+        for key, value in (
+            (f"speedup/{LOSS}/M1", f"{CPU_WALL_SCALE:.1f}"),
+            (f"losschange/{LOSS}/M1", r"+0\%"),
+            (f"a100-f64/{LOSS}/M1", "3.0"),
+            (f"a100-f32/{LOSS}/M1", "5.0"),
+        ):
+            self.assertIn(rf"\csname paperresult@{key}\endcsname{{{value}}}", macros)
+
+    def test_machines_table_lists_the_ranks_of_every_run(self) -> None:
+        table = (draw(self.root, paper_config()) / "tab_machines.tex").read_text()
+        self.assertIn(r"\mac{1} & MacBook Pro (Mac16,1) & Apple M4", table)
+        self.assertIn("& 8, 10 \\\\", table)
+
+    def test_a_cpu_leg_on_fewer_ranks_than_cores_is_capped(self) -> None:
+        # the conservation run's CPU leg ran on 8 of the synthetic Mac's 10 cores
+        macros = (draw(self.root, paper_config()) / "results_macros.tex").read_text()
+        self.assertIn(rf"paperresult@cpuranks/{CONSERVATION}/M1\endcsname{{8}}", macros)
+        settings = paper_settings.load(self.root / "paper.yaml")
+        with mock.patch.object(mp, "RESULTS_DIR", self.root / "results"):
+            capped = {
+                name: throughput.cpu_capped(b, b.macs[0])
+                for name in (LOSS, CONSERVATION)
+                for b in [data.benchmark(name, settings)]
+            }
+        self.assertEqual(capped, {LOSS: False, CONSERVATION: True})
+
+    def test_a_mac_not_in_the_config_stops_the_figures(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no Mac in the paper's config"):
+            draw(self.root, paper_config(tag="someone-else"))
+
+
+class TestColourVision(unittest.TestCase):
+    """For colour-blind readers: the figures use only the Okabe-Ito palette
+    and never tell two things apart by colour alone."""
+
+    def test_every_figure_draws_in_palette_colours_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_loss_run(results_dir(root) / LOSS, "run-loss", created=CREATED)
+            write_collision_run(
+                results_dir(root) / COLLISIONS, "run-coll", created=CREATED
+            )
+            write_conservation_run(
+                results_dir(root) / CONSERVATION, "run-cons", created=CREATED
+            )
+            write_study(root)
+            link_real_studies(root)
+            write_fresh_sample(root)
+            used: dict[str, set[str]] = {}
+            save = style.save
+
+            def recording_save(fig: Any, out: Path, name: str) -> Path:
+                used[name] = style.data_colours(fig)
+                return save(fig, out, name)
+
+            with mock.patch.object(style, "save", recording_save):
+                draw(root, paper_config())
+        palette = {c.lower() for c in style.PALETTE.values()}
+        self.assertGreater(len(used), 10)
+        for name, colours in used.items():
+            self.assertLessEqual(colours, palette, f"{name}: {colours - palette}")
+
+    def test_legend_entries_differing_only_in_colour_are_refused(self) -> None:
+        a = Line2D([], [], color=style.CPU, linestyle="-", label="a")
+        b = Line2D([], [], color=style.METAL, linestyle="-", label="b")
+        with self.assertRaisesRegex(ValueError, "differ only in colour"):
+            pc.check_distinct_without_colour([a, b])
+        dashed = Line2D([], [], color=style.METAL, linestyle="--", label="c")
+        pc.check_distinct_without_colour([a, dashed])
+
+    def test_white_and_black_survive_every_deficiency(self) -> None:
+        for kind in vision.DEFICIENCIES:
+            # Machado's rows sum to 1 within 1e-6: white maps to white to 1e-3
+            np.testing.assert_allclose(
+                vision.simulate(np.ones(3), kind), np.ones(3), atol=1e-3, err_msg=kind
+            )
+            np.testing.assert_allclose(
+                vision.simulate(np.zeros(3), kind), np.zeros(3), atol=1e-12
+            )
+
+    def test_achromatopsia_sees_greys(self) -> None:
+        for colour in style.PALETTE.values():
+            seen = vision.simulate(vision.hex_rgb(colour), "achromatopsia")
+            self.assertAlmostEqual(float(np.ptp(seen)), 0.0, places=12, msg=colour)
+
+
+class TestSettings(unittest.TestCase):
+    def load(self, config: dict[str, Any]) -> paper_settings.Settings:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "paper.yaml"
+            path.write_text(yaml.safe_dump(config))
+            return paper_settings.load(path)
+
+    def test_the_fork_config_loads(self) -> None:
+        settings = paper_settings.load(mp.BENCH_DIR / "paper_figures" / "config.yaml")
+        self.assertEqual(settings.macs[0].label, r"$\mathsf{M}_{1}$")
+
+    def test_unknown_key_fails_at_load(self) -> None:
+        config = paper_config()
+        config["layout"]["font_size"] = 9
+        with self.assertRaisesRegex(ValueError, "unknown \\['font_size'\\]"):
+            self.load(config)
+
+    def test_figure_naming_an_unknown_benchmark_fails_at_load(self) -> None:
+        config = paper_config()
+        config["figures"]["scaling"] = ["no-such-benchmark"]
+        with self.assertRaisesRegex(ValueError, "no-such-benchmark"):
+            self.load(config)
+
+    def test_unknown_group_fails_at_load(self) -> None:
+        config = paper_config()
+        config["benchmarks"][LOSS]["group"] = "nowhere"
+        with self.assertRaisesRegex(ValueError, "unknown group: synth-loss"):
+            self.load(config)
+
+    def test_two_macs_sharing_a_number_fail_at_load(self) -> None:
+        config = paper_config()
+        config["machines"].append({**config["machines"][0], "tag": "other"})
+        with self.assertRaisesRegex(ValueError, "share a number"):
+            self.load(config)
+
+
+class TestReferenceCache(unittest.TestCase):
+    """The record of CUDA quantities (paper_figures/reference_cache.py)."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / reference_cache.FILE
+        self.bench = mock.Mock(spec=data.Benchmark)
+        self.bench.name = "bench"
+        self.traces = types.SimpleNamespace(path=Path("ref.csv"), sha256="abc")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def cache(self, traces: Any) -> reference_cache.Cache:
+        """A cache over the record, the reference data present if traces."""
+        patcher = mock.patch.object(data, "cuda_traces", return_value=traces)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return reference_cache.Cache(self.path)
+
+    def test_computes_and_records_where_the_data_are(self) -> None:
+        cache = self.cache(self.traces)
+        self.assertEqual(cache.get(self.bench, "k", lambda: [1.0, 2.0]), [1.0, 2.0])
+        cache.save()
+        record = json.loads(self.path.read_text())["benchmarks"]["bench"]
+        self.assertEqual(record["k"], [1.0, 2.0])
+        self.assertEqual(record["source"], {"file": "ref.csv", "sha256": "abc"})
+
+    def test_reads_the_record_without_the_data_and_never_computes(self) -> None:
+        cache = self.cache(self.traces)
+        cache.get(self.bench, "k", lambda: {"change": 0.1})
+        cache.save()
+        mock.patch.stopall()
+
+        def compute() -> None:
+            raise AssertionError("computed without the reference data")
+
+        again = self.cache(None)
+        self.assertEqual(again.get(self.bench, "k", compute), {"change": 0.1})
+        again.save()  # nothing recomputed: the record stays as written
+        self.assertEqual(
+            json.loads(self.path.read_text())["benchmarks"]["bench"]["k"],
+            {"change": 0.1},
+        )
+
+    def test_no_data_and_no_record_gives_nothing(self) -> None:
+        cache = self.cache(None)
+        self.assertIsNone(cache.get(self.bench, "k", lambda: 1.0))
+        cache.save()
+        self.assertFalse(self.path.exists())
+
+    def test_recomputing_a_benchmark_drops_its_stale_keys(self) -> None:
+        cache = self.cache(self.traces)
+        cache.get(self.bench, "metal-vs-double/Mac 9", lambda: 1.0)
+        cache.save()
+        fresh = reference_cache.Cache(self.path)
+        fresh.get(self.bench, "loss-curve", lambda: 2.0)
+        fresh.save()
+        record = json.loads(self.path.read_text())["benchmarks"]["bench"]
+        self.assertNotIn("metal-vs-double/Mac 9", record)
+
+
+class TestHelpers(unittest.TestCase):
+    def test_loss_curve_counts_lost_markers_over_the_ensemble(self) -> None:
+        states = final_states(N, TMAX, lost_fraction=0.1)
+        times, lost = data.loss_curve(states, TMAX)
+        self.assertEqual(len(times), N // 10)
+        self.assertTrue(np.all(np.diff(times) >= 0))
+        self.assertAlmostEqual(lost[-1], 0.1)
+
+    def test_power_writes_powers_of_ten_as_exponents(self) -> None:
+        self.assertEqual(latex.power(1e-6), "$10^{-6}$")
+        self.assertEqual(latex.power(2.5e-3), "$0.0025$")
+
+    def test_percent_is_signed(self) -> None:
+        self.assertEqual(latex.percent(0.12), r"+12\%")
+        self.assertEqual(latex.percent(-0.06), r"-6\%")
+
+
+if __name__ == "__main__":
+    unittest.main()

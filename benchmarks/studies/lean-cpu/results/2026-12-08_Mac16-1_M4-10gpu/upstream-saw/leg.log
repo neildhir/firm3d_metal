@@ -1,0 +1,18 @@
+equilibrium build: 0.1 s
+n=100: 3.41 s wall (timing 1 of 3)
+n=100: 18 lost
+n=500: 16.75 s wall (timing 1 of 3)
+n=500: 78 lost
+n=1000: 34.31 s wall (timing 1 of 3)
+n=1000: 130 lost
+n=5000: 169.79 s wall (timing 1 of 1)
+n=5000: 620 lost
+validation n=10000, tmax=0.01: 340.81 s wall (timing 1 of 1)
+validation n=10000: 1220 lost
+final loss fraction 0.1220
+n=100: 3.45 s wall (timing 2 of 3)
+n=500: 17.09 s wall (timing 2 of 3)
+n=1000: 34.47 s wall (timing 2 of 3)
+n=100: 3.48 s wall (timing 3 of 3)
+n=500: 16.96 s wall (timing 3 of 3)
+n=1000: 34.32 s wall (timing 3 of 3)

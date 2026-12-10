@@ -8,8 +8,8 @@ before 2026-12-03, under this name and as `conservation-qh-v2`, are in
 `results/archive/`; the findings quoted in the prose below come from them.
 
 **Question:** measured against a known answer rather than against the CPU,
-how accurate is float32 tracing on the Metal GPU, and at what cost
-compared with float64 on all CPU cores?
+how accurate is Float32 (FP32) tracing on the Metal GPU, and at what cost
+compared with Float64 (FP64) on all CPU cores?
 
 ## Why this test has a ground truth
 
@@ -18,7 +18,7 @@ equations conserve the canonical momentum conjugate to the symmetry
 direction, p_η (`firm3d.trajectory_helpers.compute_peta`). Any change of
 p_η along a trace is therefore numerical error, from three sources: the
 field's representation on a grid (resolution), the integrator
-(tolerance), and the arithmetic (float64 or float32). The benchmark scans
+(tolerance), and the arithmetic (FP64 or FP32). The benchmark scans
 the first two to expose the third.
 
 ## What is traced, and how
@@ -36,9 +36,9 @@ the first two to expose the third.
   crossing.
 - **Grid:** field resolutions 16³ to 64³ × solver tolerances 1e-4 to 1e-10
   (`abstol = reltol`); each of the 16 cells traces every marker for 0.1 ms.
-  CPU: the field's 3-D interpolant at that resolution, float64, MPI over
+  CPU: the field's 3-D interpolant at that resolution, FP64, MPI over
   particles. GPU: the CATAPULT table at that resolution, built from the
-  exact field as upstream's GPU example does, float32.
+  exact field as upstream's GPU example does, FP32.
 - **Metric:** per marker, the largest change of p_η over the trace,
   sampled every 10 µs and evaluated on the exact field (one yardstick for
   both backends), divided by q·|ψ_edge|, the natural scale of p_η. Tables
@@ -72,19 +72,19 @@ Repeats of the same CPU work on an M4 MacBook Pro in use varied by up to 20%
 
 In the archived runs, on the M4:
 
-- **Where float32 resolves the tolerance (1e-4, 1e-6), CPU and GPU
+- **Where FP32 resolves the tolerance (1e-4, 1e-6), CPU and GPU
   conserve p_η identically,** within 5% on every grid, the GPU tracing
   2–5× faster.
-- **float32's floor is a median drift of about 2e-6,** reached at tol
+- **FP32's floor is a median drift of about 2e-6,** reached at tol
   1e-8. The CPU goes on to 1.7e-7 (64³, tol 1e-10), about 10× better.
 - **Tightening the GPU's tolerance past 1e-8 backfires:** at 1e-10 the
   drift grows to about 5e-6 and tracing takes 7–10× longer, as the solver
-  takes steps too small for float32 to represent and accumulates rounding
+  takes steps too small for FP32 to represent and accumulates rounding
   error instead.
 
 **Practical rule for single precision:** run the GPU at a tolerance of
-1e-6 to 1e-8. At 1e-6 it matches float64 at the same tolerance; at 1e-8 it
-reaches the float32 floor; anything tighter costs both time and accuracy.
+1e-6 to 1e-8. At 1e-6 it matches FP64 at the same tolerance; at 1e-8 it
+reaches the FP32 floor; anything tighter costs both time and accuracy.
 For conservation better than about 2e-6, use the CPU.
 
 ![p_η drift against tolerance](plots/drift_vs_tolerance.png)
@@ -129,7 +129,7 @@ bitwise identical between them.
 Every machine traces the same markers, so its per-marker drifts can be
 compared with the first machine's: identical bit for bit, or the median
 ratio with a Wilcoxon signed-rank p for a systematic difference. Whether
-float32 drifts match across chip generations is exactly what this table
+FP32 drifts match across chip generations is exactly what this table
 will show as machines are added.
 
 ## Notes

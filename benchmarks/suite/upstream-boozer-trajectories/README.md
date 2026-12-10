@@ -13,11 +13,11 @@ microsecond in single precision.
 
 The example is not one of those upstream's GPU CI runs, and no CUDA run of it
 is on file, so this benchmark compares the two legs only. Tolerance 1e-8 is
-upstream's and is kept, though it is finer than float32 resolves: the Metal
+upstream's and is kept, though it is finer than Float32 (FP32) resolves: the Metal
 leg's step control then chases rounding, which costs it time (about 2.3× in
 this fork's earlier measurements) and can turn survivors into spurious
-losses. [Its float32-tolerance variant](../upstream-boozer-trajectories-float32-tol/README.md)
-traces the Metal leg at 1e-7 instead, the finest tolerance float32 honours.
+losses. [Its FP32-tolerance variant](../upstream-boozer-trajectories-float32-tol/README.md)
+traces the Metal leg at 1e-7 instead, the finest tolerance FP32 honours.
 
 ## Results
 

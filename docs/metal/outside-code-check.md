@@ -71,7 +71,7 @@ routes and input formats below are as the codes documented them as of
    With about 45 of 5,000 markers lost by 10 ms, only differences
    of 30% or more are detectable. The loss-convergence study found
    that FIRM3D's own loss count moves by 1–2% of ~630 (50,000
-   markers) under a float32-roundoff nudge of the starts, so an
+   markers) under a nudge of the starts by Float32 (FP32) roundoff, so an
    outside code that agrees within about 3% agrees as well as
    FIRM3D agrees with itself. 100,000 markers (about 1,250 lost)
    resolve a difference of about 8% between two independent codes
@@ -82,7 +82,7 @@ routes and input formats below are as the codes documented them as of
 
 | Code | Field from | Coordinates and integrator | Loss | Install on macOS | Effort |
 | --- | --- | --- | --- | --- | --- |
-| SIMPLE | VMEC `wout` directly | guiding centre in canonical flux coordinates, symplectic (float64) | crossing s = 1 | CMake + gfortran + netCDF-Fortran (Homebrew), Python wrapper | 1–2 days |
+| SIMPLE | VMEC `wout` directly | guiding centre in canonical flux coordinates, symplectic, Float64 (FP64) | crossing s = 1 | CMake + gfortran + netCDF-Fortran (Homebrew), Python wrapper | 1–2 days |
 | ASCOT5 | 3D (R, φ, Z) spline grid, built from `wout` | guiding centre or full orbit, cylindrical, RK45 / Cash–Karp | wall hit (a last-closed-flux-surface wall) | C + HDF5 + OpenMP (Homebrew gcc or libomp), a5py for input | 3–5 days |
 | BEAMS3D (STELLOPT) | (R, φ, Z) grid from `wout` (or coils + mgrid) | guiding centre, cylindrical, LSODE/RK | VMEC boundary or wall | full STELLOPT build: gfortran, MPI, netCDF, HDF5, LAPACK/ScaLAPACK | 3–5 days |
 

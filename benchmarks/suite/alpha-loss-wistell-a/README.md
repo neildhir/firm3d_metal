@@ -10,8 +10,8 @@ Runs filed before 2026-12-03, under this name and as
 the prose below come from them.
 
 **Question:** how much faster is the Metal GPU than all CPU cores of the
-same Mac at production ensemble sizes, and does float32 reproduce the
-float64 loss statistics? The original acceptance gate was a ≥3× speedup at
+same Mac at production ensemble sizes, and does Float32 (FP32) reproduce the
+Float64 (FP64) loss statistics? The original acceptance gate was a ≥3× speedup at
 production ensemble sizes on a base M4.
 
 ## What is traced, and how
@@ -26,8 +26,8 @@ production ensemble sizes on a base M4.
   degree-3 interpolation, vacuum enforced — the `gc_vac` guiding-centre
   equations in Boozer coordinates, as in `examples/gpu_boozer_tracing`.
 - **Integrator:** adaptive Dormand–Prince 5(4) with `abstol = reltol = 1e-6`
-  on both backends. CPU: float64, boost odeint, MPI-parallel over
-  particles, one rank per physical core. GPU: float32, the CATAPULT port
+  on both backends. CPU: FP64, boost odeint, MPI-parallel over
+  particles, one rank per physical core. GPU: FP32, the CATAPULT port
   to Metal, 8 particles per 32-thread SIMD-group.
 - **Loss criterion:** a marker is lost when it crosses the `s = 1` flux
   surface; otherwise it survives to `tmax`. Trajectories are not stored
@@ -70,8 +70,8 @@ exactly where the physics needs it, at large Monte Carlo ensembles.*
 ![Loss fraction vs time](plots/validation.png)
 
 *Validation leg: cumulative loss fraction of 5,000 alphas over 10 ms
-(log–log). In the archived M4 runs the float32 GPU curve tracked the
-float64 CPU reference across the full trace — same prompt-loss onset,
+(log–log). In the archived M4 runs the FP32 GPU curve tracked the
+FP64 CPU reference across the full trace — same prompt-loss onset,
 same shape — ending at 0.84% vs 0.88% (42 vs 44 lost), well inside a ±1σ
 Poisson band of ±0.13 percentage points.*
 
@@ -97,7 +97,7 @@ that the orbits are chaotic, so that a marker's fate can flip at rounding
 level. The [loss-convergence study](../../studies/loss-convergence/README.md)
 measured that: the GPU against itself on a finer field table (48³ against
 80³) shows the same +12% on the same markers; at 50,000 markers, nudging
-the starting positions by about two float32 ulps flips nearly as many fates
+the starting positions by about two FP32 ulps flips nearly as many fates
 as changing the table (75–89 against 94–99), and every such comparison of
 loss counts stays within about ±2%. So the earlier 48-vs-43 difference was
 a fluctuation of this size, not evidence that the GPU loses more markers.
@@ -172,16 +172,16 @@ field strength at its end. Per comparison:
 ## Numerical notes
 
 - **Use tol 1e-6 for single precision** (the setting of
-  `examples/gpu_boozer_tracing`). A tolerance of 1e-8 sits below float32's
+  `examples/gpu_boozer_tracing`). A tolerance of 1e-8 sits below FP32's
   roundoff floor (machine epsilon ≈ 1.2e-7), so the step controller chases
   rounding noise: the archived tol 1e-8 run
   (`results/archive/2026-10-27_m4/`) shows the same physics but ~2.3×
   longer GPU wall times. The [conservation benchmark](../conservation-qh/README.md)
   measures the same limit against a ground truth.
-- **Survivor classification needs a float32-aware margin.** The GPU
-  integrates time in float32 and stops at the first step boundary at or
+- **Survivor classification needs a FP32-aware margin.** The GPU
+  integrates time in FP32 and stops at the first step boundary at or
   after tmax, so a survivor can finish exactly on `float32(tmax)` — about
-  2.2e-9 *below* the float64 tmax at tmax = 1e-2. The strict 1e-15 margin
+  2.2e-9 *below* the FP64 tmax at tmax = 1e-2. The strict 1e-15 margin
   in `compute_loss_fraction` then counts it as lost;
   `tooling.common.snap_survivor_times_inplace` corrects for this before any
   loss accounting. The fix is proposed upstream in

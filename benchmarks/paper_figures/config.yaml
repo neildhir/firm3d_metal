@@ -1,0 +1,116 @@
+# The figures and tables of the Metal paper, drawn from the suite's filed runs
+# and the studies' results by make_paper_figures.py. Every name here is how
+# the paper shows a thing; configurations are named as upstream firm3d's
+# examples name them, not by their input files.
+
+layout:
+  text_width_in: 6.5 # the paper's \textwidth [in]
+  font_size_pt: 8 # figure text [pt]; the paper's body text is 10 pt
+  usetex: true # typeset figure text with LaTeX (needs a TeX installation)
+
+# Each Mac whose runs a figure may show: its number in the paper's machines
+# table (shown as M_1, M_2, ... in sans serif; \mac{n} in the paper), its run
+# tag and its hardware (tooling.machine.hardware_key). Two people's identical
+# Macs are two Macs. A run from a Mac not listed here stops the figures, so
+# that every Mac is named on purpose.
+machines:
+  - number: 1
+    tag: neildhir
+    model_identifier: "Mac16,1"
+    chip: Apple M4
+    cpu_performance_cores: 4
+    cpu_efficiency_cores: 6
+    gpu_cores: 10
+    memory_gb: 16
+
+# Input file -> the configuration it holds, as upstream's examples call it
+# (examples/*/README.txt), and the paper's bibliography key of the work that
+# introduced it (cited in the suite table). The ATEN files are Wistell-A
+# scaled to the size and field strength of ARIES-CS.
+equilibria:
+  boozmn_aten_rescaled.nc: {name: Wistell-A, cite: bader2020new}
+  wout_aten_rescaled.nc: {name: Wistell-A, cite: bader2020new}
+  boozmn_ariescs_low_res.nc: {name: ARIES-CS, cite: ku2008physics}
+  boozmn_beta2.5_QH.nc: {name: QH, cite: landreman2022optimization}
+  coils.curves_22_7_21: {name: Wistell-A coils, cite: bader2020new}
+
+# The groups the speedup overview sorts the suite into, in order.
+groups:
+  collisionless: Collisionless losses
+  waves: Shear Alfv\'en waves
+  collisional: Collisions
+  trajectories: Saved trajectories
+  conservation: Conservation
+
+# Suite benchmark -> its short name in the figures (LaTeX) and its group.
+benchmarks:
+  alpha-loss-wistell-a: {name: "Wistell-A, $48^3$ table", group: collisionless}
+  upstream-boozer-vacuum: {name: "ARIES-CS vacuum", group: collisionless}
+  upstream-boozer-finitebeta: {name: "ARIES-CS finite $\\beta$", group: collisionless}
+  upstream-cartesian: {name: "Wistell-A, Cartesian", group: collisionless}
+  upstream-saw: {name: "Wistell-A + SAW", group: waves}
+  upstream-saw-nok: {name: "ARIES-CS + SAW, no $K$", group: waves}
+  upstream-boozer-collisional: {name: "Wistell-A collisional, Boozer", group: collisional}
+  upstream-boozer-collisional-tight: {name: "Wistell-A collisional, Boozer, tight tol.", group: collisional}
+  upstream-cartesian-collisional: {name: "Wistell-A collisional, Cartesian", group: collisional}
+  upstream-cartesian-collisional-tight: {name: "Wistell-A collisional, Cartesian, tight tol.", group: collisional}
+  upstream-boozer-trajectories: {name: "Wistell-A trajectories, Boozer", group: trajectories}
+  upstream-boozer-trajectories-float32-tol: {name: "Wistell-A trajectories, Boozer, Metal tol.\\ $10^{-7}$", group: trajectories}
+  upstream-cartesian-trajectories: {name: "Wistell-A trajectories, Cartesian", group: trajectories}
+  upstream-cartesian-trajectories-float32-tol: {name: "Wistell-A trajectories, Cartesian, Metal tol.\\ $10^{-7}$", group: trajectories}
+  conservation-qh: {name: "QH, $p_\\eta$ drift", group: conservation}
+
+# What each main-text figure shows.
+figures:
+  # wall time and speedup against ensemble size, one column each
+  scaling: [alpha-loss-wistell-a, upstream-boozer-vacuum, upstream-boozer-finitebeta, upstream-saw]
+  # loss fraction against time, one panel each
+  loss_curves:
+    [alpha-loss-wistell-a, upstream-boozer-vacuum, upstream-boozer-finitebeta, upstream-saw, upstream-saw-nok]
+  # change in markers lost, Metal against CPU and against CUDA, one row each
+  loss_agreement:
+    - alpha-loss-wistell-a
+    - upstream-boozer-vacuum
+    - upstream-boozer-finitebeta
+    - upstream-saw
+    - upstream-saw-nok
+    - upstream-boozer-trajectories
+    - upstream-boozer-trajectories-float32-tol
+  # final-state distributions of one collisional benchmark
+  collision_distributions: upstream-boozer-collisional
+  # shift in mean speed at tmax, one row each
+  collision_shifts:
+    - upstream-boozer-collisional
+    - upstream-boozer-collisional-tight
+    - upstream-cartesian-collisional
+    - upstream-cartesian-collisional-tight
+  conservation: conservation-qh
+  # the cuda-100k study's results, relative to benchmarks/: one folder per Mac
+  cuda_100k: [studies/cuda-100k/results/2026-12-08-suite4_Mac16-1_M4-10gpu]
+
+# The studies the appendix draws (paper_figures/studies.py), their results
+# relative to benchmarks/.
+studies:
+  loss_convergence:
+    config: studies/loss-convergence/config.yaml
+    results: studies/loss-convergence/results/2026-12-05_Mac16-1_M4-10gpu
+    cases: # case -> panel title
+      wistell-a: "Wistell-A, 5{,}000 markers"
+      upstream-boozer-vacuum: "ARIES-CS vacuum, 10{,}000 markers"
+      wistell-a-50k: "Wistell-A, 50{,}000 markers"
+  outside_code:
+    config: studies/outside-code/config.yaml
+    results: studies/outside-code/results/2026-12-06_Mac16-1_M4-10gpu
+    cases:
+      wistell-a: "Wistell-A"
+      coil-wout: "Wistell-A, free-boundary equilibrium"
+    traces: # drawn, in this order; the 100-marker pilots are left out
+      firm3d-cpu: "FIRM3D CPU, FP64"
+      firm3d-gpu: "FIRM3D Metal, FP32"
+      symplectic: "SIMPLE, symplectic Euler"
+      rk45: "SIMPLE, RK45"
+      ascot: "ASCOT5, $200^2 \\times 180$ field grid"
+      ascot-300: "ASCOT5, $300^2 \\times 270$ field grid"
+  saw_nok_fresh:
+    results: studies/saw-nok-fresh-sample/results/2026-12-06_Mac16-1_M4-10gpu
+    benchmark: upstream-saw-nok

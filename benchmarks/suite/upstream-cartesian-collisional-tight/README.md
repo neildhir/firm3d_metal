@@ -21,7 +21,7 @@ tolerance. With collisions off:
 | 1e-8 | −1.4e-5 | −2.2e-5 |
 
 At 1e-7 both are far below the paired interval's half-width (about
-2.5e-4), and 1e-8 is no better (on Metal, float32's floor). So here the
+2.5e-4), and 1e-8 is no better (on Metal, the Float32 (FP32) floor). So here the
 final states compare the collision operators themselves, and, unlike the
 [Boozer variant](../upstream-boozer-collisional-tight/README.md), at
 matched tolerance.

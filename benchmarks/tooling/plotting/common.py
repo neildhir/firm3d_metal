@@ -1,12 +1,16 @@
 """Shared pieces of the benchmark plots: runs, machines, legend, and style.
 
-Every kind of benchmark is plotted with the same encoding: colour is the
-backend (CPU blue, GPU orange) and line style the machine, both spelled out
-in a legend below the figure. Each machine is drawn from its runs that
-passed the sanity check: its traces from the latest, each timing the median
-over its runs (combined_run), and it keeps its line style for good: styles
-go to machines in order of their first run. Runs of different workloads are
-never mixed.
+Every kind of benchmark is plotted with the same encoding, readable without
+colour vision: a backend is a colour, a line style and a width (CPU Blue,
+solid, widest; GPU Vermillion, dashed; a reference run Bluish Green,
+dotted), and a machine is a marker, all spelled out in a legend below the
+figure that refuses two entries differing only in colour. Colours are the
+Okabe-Ito palette (ggthemes' colorblind_pal); a reader with no colour vision
+sees Vermillion and Bluish Green as one grey, hence the line styles. Each
+machine is drawn from its runs that passed the sanity check: its traces from
+the latest, each timing the median over its runs (combined_run), and it keeps
+its marker for good: markers go to machines in order of their first run.
+Runs of different workloads are never mixed.
 """
 
 import functools
@@ -24,27 +28,49 @@ import matplotlib
 import numpy as np
 
 matplotlib.use("Agg")
+from matplotlib import colors as mcolors
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
-from matplotlib.typing import LineStyleType
+from matplotlib.patches import Patch
 
 from tooling import machine as mach
 from tooling.common import CPU_REPEAT_MAX_PARTICLES, REPO_ROOT, TIMING_REPEATS
 
-# dataviz reference palette (validated): slot 1 blue = CPU, slot 2 orange = GPU,
-# slot 3 aqua = a reference run's trace (the first three validate all-pairs)
-C_CPU = "#2a78d6"
-C_GPU = "#eb6834"
-C_REFERENCE = "#1baf7a"
+# ggthemes' colorblind_pal (the Okabe-Ito palette), in its order: the
+# values of ggthemes' data-raw/theme-data/colorblind.yml
+# (https://jrnold.github.io/ggthemes/reference/colorblind.html)
+PALETTE = {
+    "Black": "#000000",
+    "Orange": "#E69F00",
+    "Sky Blue": "#56B4E9",
+    "Bluish Green": "#009E73",
+    "Yellow": "#F0E442",
+    "Blue": "#0072B2",
+    "Vermillion": "#D55E00",
+    "Reddish Purple": "#CC79A7",
+}
+C_CPU = PALETTE["Blue"]
+C_GPU = PALETTE["Vermillion"]
+C_REFERENCE = PALETTE["Bluish Green"]
+C_NEUTRAL = PALETTE["Black"]  # data of no backend: speedups, floors
 SURFACE = "#fcfcfb"
 TEXT = "#0b0b0b"
-TEXT_2 = "#52514e"
+TEXT_2 = "#52514e"  # secondary ink: labels and ticks, never data
 GRID = "#e5e4e0"
 
-# One line style per machine, in order of the machines' first runs. A fifth
-# machine is an error until a further encoding is chosen.
-LINESTYLES: tuple[LineStyleType, ...] = ("-", "--", ":", "-.")
+# backend -> colour, line style, width [pt]; drawn widest first, so that
+# coinciding curves (one ensemble's traces) show as nested lines
+BACKEND_LINES = {
+    "cpu": (C_CPU, "-", 2.4),
+    "gpu": (C_GPU, "--", 1.6),
+    "reference": (C_REFERENCE, ":", 1.4),
+}
+# One marker per machine, in order of the machines' first runs. A machine
+# past the last is an error until a further encoding is chosen.
+MARKERS = ("o", "^", "v", "P", "X", "*")
+SPARSE_MARKERS = 0.12  # spacing of machine markers on dense curves, of the axes
 ALPHA = 0.7  # lets coincident curves from several machines show through
 LINEWIDTH = 2.0
 LEGEND_HEADER = Line2D([], [], linestyle="none")
@@ -103,13 +129,13 @@ class Run:
 @dataclass(frozen=True)
 class Series:
     """A machine as plotted: its runs combined (combined_run), the number of
-    runs, legend label, and line style."""
+    runs, legend label, and marker."""
 
     run: Run
     runs: int
     label: str
-    linestyle: LineStyleType
-    first_run: datetime  # of this machine, which fixes its line style
+    marker: str  # the machine's
+    first_run: datetime  # of this machine, which fixes its marker
 
 
 @dataclass(frozen=True)
@@ -184,12 +210,12 @@ def check_comparable(runs: list[Run]) -> None:
 
 
 def select_series(runs: list[Run]) -> list[Series]:
-    """Latest passing run per machine, with stable line styles and labels.
+    """Latest passing run per machine, with stable markers and labels.
 
     Raises
     ------
     ValueError
-        If there are more machines than line styles.
+        If there are more machines than markers.
     """
     passing = []
     for run in runs:
@@ -201,10 +227,10 @@ def select_series(runs: list[Run]) -> list[Series]:
     by_machine: dict[tuple[str | int, ...], list[Run]] = {}
     for run in passing:  # oldest first, so machines appear by first run
         by_machine.setdefault(run.machine_key, []).append(run)
-    if len(by_machine) > len(LINESTYLES):
+    if len(by_machine) > len(MARKERS):
         raise ValueError(
-            f"{len(by_machine)} machines but only {len(LINESTYLES)} line styles "
-            f"({' '.join(map(str, LINESTYLES))}); "
+            f"{len(by_machine)} machines but only {len(MARKERS)} markers "
+            f"({' '.join(MARKERS)}); "
             "choose a further encoding in tooling/plotting/common.py"
         )
 
@@ -223,7 +249,7 @@ def select_series(runs: list[Run]) -> list[Series]:
     return [
         Series(combined_run(runs), len(runs), label, style, first)
         for runs, label, style, first in zip(
-            combined, labels, LINESTYLES, firsts, strict=False
+            combined, labels, MARKERS, firsts, strict=False
         )
     ]
 
@@ -375,49 +401,42 @@ def add_legend(
     fig: Figure,
     series: list[Series],
     backends: bool = True,
-    backend_markers: bool = False,
     extra_backends: tuple[tuple[Line2D, str], ...] = (),
 ) -> None:
-    """Legend below the axes: backend colours, then machine line styles.
+    """Legend below the axes: the backends' lines, then the machines' markers.
 
     Grouping the two encodings keeps the legend at (machines + 2) entries
     instead of one entry per machine and backend. ``extra_backends`` follow
     the CPU and GPU, for traces that are no machine's (a reference run).
+
+    Raises
+    ------
+    ValueError
+        If two entries differ only in colour (check_distinct_without_colour).
     """
     entries: list[tuple[Line2D, str]] = []
     if backends:
         entries += [
             (LEGEND_HEADER, "Backend"),
             (
-                Line2D(
-                    [],
-                    [],
-                    color=C_CPU,
-                    linewidth=LINEWIDTH,
-                    marker="o" if backend_markers else "",
-                ),
-                "CPU, float64, MPI over particles",
+                Line2D([], [], **backend_line("cpu")),
+                "CPU, FP64, MPI over particles",
             ),
-            (
-                Line2D(
-                    [],
-                    [],
-                    color=C_GPU,
-                    linewidth=LINEWIDTH,
-                    marker="s" if backend_markers else "",
-                ),
-                "Metal GPU, float32",
-            ),
+            (Line2D([], [], **backend_line("gpu")), "Metal GPU, FP32"),
             *extra_backends,
         ]
     entries.append((LEGEND_HEADER, "Machine"))
     entries += [
         (
-            Line2D([], [], color=TEXT_2, linewidth=LINEWIDTH, linestyle=s.linestyle),
+            Line2D([], [], color=C_NEUTRAL, linestyle="none", marker=s.marker),
             s.label,
         )
         for s in series
     ]
+    check_distinct_without_colour(
+        [h for h, _ in entries if h is not LEGEND_HEADER],
+        [label for h, label in entries if h is not LEGEND_HEADER],
+    )
     handles, labels = zip(*entries, strict=True)
     legend = fig.legend(
         handles,
@@ -431,6 +450,96 @@ def add_legend(
     for text, handle in zip(legend.get_texts(), handles, strict=True):
         if handle is LEGEND_HEADER:
             text.set_fontweight("bold")
+
+
+def backend_line(backend: str) -> dict[str, Any]:
+    """A backend's line ("cpu", "gpu" or "reference"): colour, style, width."""
+    colour, linestyle, width = BACKEND_LINES[backend]
+    return {"color": colour, "linestyle": linestyle, "linewidth": width}
+
+
+def trace_line(backend: str, s: Series, several: bool) -> dict[str, Any]:
+    """A backend's curve of many points for a machine: its line, with the
+    machine's marker sparsely along it where several machines are drawn."""
+    kw = backend_line(backend) | {"alpha": ALPHA}
+    if several:
+        kw |= {"marker": s.marker, "markevery": SPARSE_MARKERS}
+    return kw
+
+
+def step_histogram(ax: Axes, values: np.ndarray, bins: Any, **kw: Any) -> Line2D:
+    """A probability-density histogram drawn as a step line, so that it takes
+    a line style and markers like any curve."""
+    density, edges = np.histogram(values, bins=bins, density=True)
+    return step_density(ax, density, edges, **kw)
+
+
+def step_density(ax: Axes, density: Any, edges: Any, **kw: Any) -> Line2D:
+    """Densities per bin drawn as a step line over the bin edges."""
+    y = np.append(density, density[-1])
+    (line,) = ax.step(edges, y, where="post", **kw)
+    return line
+
+
+def check_distinct_without_colour(
+    handles: list[Artist], labels: list[str] | None = None
+) -> None:
+    """Refuse legend entries that only colour tells apart: a reader without
+    colour vision could not.
+
+    Raises
+    ------
+    ValueError
+        If two handles look the same but for colour.
+    """
+    names = labels or [str(h.get_label()) for h in handles]
+    seen: dict[tuple, str] = {}
+    for h, label in zip(handles, names, strict=True):
+        key = look(h)
+        if key in seen:
+            raise ValueError(
+                f"legend entries {seen[key]!r} and {label!r} differ only in "
+                "colour; give one a line style, marker or hatch of its own"
+            )
+        seen[key] = label
+
+
+def dash_pattern(line: Line2D) -> tuple:
+    """A line's dash pattern, unscaled by its width (offset, on-off lengths).
+
+    get_linestyle reports every custom pattern as "--", so two different
+    custom patterns would look alike to the legend check; matplotlib keeps
+    the pattern only on a private attribute (matplotlib 3.11), which
+    test_plot_common guards.
+    """
+    offset, dashes = vars(line)["_unscaled_dash_pattern"]
+    return (float(offset), tuple(float(d) for d in dashes or ()))
+
+
+def look(h: Artist) -> tuple:
+    """What tells a legend handle apart without colour.
+
+    Raises
+    ------
+    TypeError
+        For a handle that is neither a line nor a patch.
+    """
+    if isinstance(h, Line2D):
+        fill = h.get_markerfacecolor()
+        hollow = isinstance(fill, str) and fill == "none"
+        return (
+            "line",
+            h.get_linestyle(),
+            dash_pattern(h),
+            h.get_marker(),
+            round(float(h.get_linewidth()), 2),
+            hollow,
+        )
+    if isinstance(h, Patch):
+        face = mcolors.to_hex(h.get_facecolor())
+        alpha = round(h.get_alpha() or 1.0, 2)
+        return ("patch", h.get_hatch() or "", face == "#ffffff", alpha)
+    raise TypeError(f"legend handle of type {type(h).__name__}")
 
 
 def style_axis(ax: Axes) -> None:

@@ -81,7 +81,7 @@ On the M4 the split is not even in the runs of 2026-12-06 and 2026-12-07
 (whose traces are bitwise the same on both backends): the GPU loses 6%
 fewer alphas than the CPU. The CPU's trace is bitwise that of the run of
 2026-12-05, which found -1% (95% CI -5% to +2%); the GPU kernel changed in
-between (compensated state, regrouped particles), and with its float32
+between (compensated state, regrouped particles), and with its Float32 (FP32)
 rounding the fates of about 1,000 alphas. Against upstream's CUDA double
 trace of the same alphas (table below) the CPU loses 4% more and the GPU 2%
 fewer, on either side of it: the CPU-vs-GPU change is the two scatters

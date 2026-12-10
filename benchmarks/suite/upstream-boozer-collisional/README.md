@@ -13,7 +13,7 @@ Upstream traces 100,000 alphas; this benchmark traces up to 10,000, the
 first of upstream's: their start positions are bitwise upstream's, their
 parallel speeds agree to the last bit.
 
-The Metal backend traces collisions in float32, with the kick's constants
+The Metal backend traces collisions in Float32 (FP32), with the kick's constants
 precomputed in double and each increment summed before it is added to the
 state ([design and measurement](../../../docs/metal/collisions.md)). The CPU
 traces in double.
