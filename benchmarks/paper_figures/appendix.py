@@ -86,7 +86,16 @@ def draw_physics(ax: Axes, b: Benchmark, settings: Settings) -> bool:
         ax.set_title("", loc="left")
         return drew_cuda
     if any_lost(b):
-        drew_cuda = agreement.draw_loss_curves(ax, b, settings, several=len(b.macs) > 1)
+        several = len(b.macs) > 1
+        drew_cuda = agreement.draw_loss_curves(
+            ax,
+            b,
+            lambda leg, mac: (
+                style.overlay(leg)
+                if mac is None
+                else style.trace(leg, settings.macs, mac, several)
+            ),
+        )
         ax.set_xlabel(r"Time [s]")
         ax.set_ylabel(r"Fraction lost")
         return drew_cuda

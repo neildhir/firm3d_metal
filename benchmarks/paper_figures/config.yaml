@@ -62,11 +62,23 @@ benchmarks:
 
 # What each main-text figure shows.
 figures:
-  # wall time and speedup against ensemble size, one column each
-  scaling: [alpha-loss-wistell-a, upstream-boozer-vacuum, upstream-boozer-finitebeta, upstream-saw]
-  # loss fraction against time, one panel each
+  # wall time and speedup against the number of particles, one cell each: the
+  # suite's first six benchmarks (figure 1's order), the collisionless ones
+  scaling:
+    - alpha-loss-wistell-a
+    - upstream-boozer-vacuum
+    - upstream-boozer-finitebeta
+    - upstream-cartesian
+    - upstream-saw
+    - upstream-saw-nok
+  # loss fraction against time, one cell each: the scaling figure's
+  # benchmarks but the Cartesian one, which loses no particle in its time
   loss_curves:
-    [alpha-loss-wistell-a, upstream-boozer-vacuum, upstream-boozer-finitebeta, upstream-saw, upstream-saw-nok]
+    - alpha-loss-wistell-a
+    - upstream-boozer-vacuum
+    - upstream-boozer-finitebeta
+    - upstream-saw
+    - upstream-saw-nok
   # change in markers lost, Metal against CPU and against CUDA, one row each
   loss_agreement:
     - alpha-loss-wistell-a
