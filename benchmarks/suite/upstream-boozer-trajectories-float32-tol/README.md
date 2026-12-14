@@ -1,4 +1,4 @@
-# Benchmark: upstream's Boozer trajectory example, float32 tolerance
+# Benchmark: upstream's Boozer trajectory example, single-precision tolerance
 
 [← All benchmarks](../../README.md)
 
@@ -12,11 +12,11 @@ Float32 resolves relative changes of about 1.2e-7, its machine epsilon. At
 deliver, so it shrinks steps to chase rounding: in this fork's earlier
 measurements that made it about 2.3× slower, and some alphas that survive
 in double precision are counted lost. At 1e-7 the Metal leg traces at the
-finest tolerance float32 honours (its energy error over 10 ms is 2e-5 v0 in
+finest tolerance Float32 (FP32) honours (its energy error over 10 ms is 2e-5 v0 in
 the [collisional tolerance study](../upstream-boozer-collisional-tight/README.md)).
 
 So this benchmark asks what the original cannot: how fast Metal traces and
-saves these trajectories at an accuracy float32 can deliver. The speedup is
+saves these trajectories at an accuracy FP32 can deliver. The speedup is
 at each precision's own accuracy, not at matched tolerance, and the loss
 comparison shows whether loosening Metal to 1e-7 costs any agreement with
 the CPU's double-precision trace at 1e-8.
@@ -26,7 +26,7 @@ the CPU's double-precision trace at 1e-8.
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 5,000 × 1 ms: CPU / GPU | Speedup | 10,000 × 1 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 43.9 s / 5.5 s | 8.0× | 90.0 s / 8.8 s | 10.3× | 80 / 81 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 10 | 44.0 s / 5.5 s | 8.1× | 90.6 s / 8.8 s | 10.3× | 80 / 81 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing
@@ -56,7 +56,7 @@ saving included.*
 <!-- make_plots:physics -->
 | Machine | CPU vs GPU | Reference GPU vs GPU | Reference CPU vs CPU |
 | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 13 fates differ (6 / 7), p 1; losses +1% (95% CI -7% to +11%); loss time ×1.001, p 0.00041 | reference | reference |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 13 fates differ (6 / 7), p 1; losses +1% (95% CI -7% to +11%); loss time ×1.001, p 0.0012 | reference | reference |
 <!-- /make_plots:physics -->
 
 The comparisons are those described on the

@@ -1,0 +1,32 @@
+res 16, tol 0.0001: 0.25 s wall (timing 1 of 1)
+res 16, tol 0.0001: median drift 3.10e-03
+res 16, tol 1e-06: 0.49 s wall (timing 1 of 1)
+res 16, tol 1e-06: median drift 1.57e-05
+res 16, tol 1e-08: 1.16 s wall (timing 1 of 1)
+res 16, tol 1e-08: median drift 1.37e-06
+res 16, tol 1e-10: 3.97 s wall (timing 1 of 1)
+res 16, tol 1e-10: median drift 7.49e-07
+res 32, tol 0.0001: 0.33 s wall (timing 1 of 1)
+res 32, tol 0.0001: median drift 3.12e-03
+res 32, tol 1e-06: 0.60 s wall (timing 1 of 1)
+res 32, tol 1e-06: median drift 1.45e-05
+res 32, tol 1e-08: 1.15 s wall (timing 1 of 1)
+res 32, tol 1e-08: median drift 6.90e-07
+res 32, tol 1e-10: 3.38 s wall (timing 1 of 1)
+res 32, tol 1e-10: median drift 2.74e-07
+res 48, tol 0.0001: 0.46 s wall (timing 1 of 1)
+res 48, tol 0.0001: median drift 3.12e-03
+res 48, tol 1e-06: 0.67 s wall (timing 1 of 1)
+res 48, tol 1e-06: median drift 1.59e-05
+res 48, tol 1e-08: 1.47 s wall (timing 1 of 1)
+res 48, tol 1e-08: median drift 2.71e-06
+res 48, tol 1e-10: 5.92 s wall (timing 1 of 1)
+res 48, tol 1e-10: median drift 2.66e-07
+res 64, tol 0.0001: 0.48 s wall (timing 1 of 1)
+res 64, tol 0.0001: median drift 3.10e-03
+res 64, tol 1e-06: 0.74 s wall (timing 1 of 1)
+res 64, tol 1e-06: median drift 1.55e-05
+res 64, tol 1e-08: 1.59 s wall (timing 1 of 1)
+res 64, tol 1e-08: median drift 1.93e-06
+res 64, tol 1e-10: 5.86 s wall (timing 1 of 1)
+res 64, tol 1e-10: median drift 1.71e-07

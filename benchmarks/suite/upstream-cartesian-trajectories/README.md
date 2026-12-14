@@ -17,18 +17,18 @@ first step boundary at or after it, up to one step late.
 
 The example is not one of those upstream's GPU CI runs, and no CUDA run of it
 is on file, so this benchmark compares the two legs only. Tolerance 1e-8 is
-upstream's and is kept, though it is finer than float32 resolves: the Metal
+upstream's and is kept, though it is finer than Float32 (FP32) resolves: the Metal
 leg's step control then chases rounding, which costs it time (about 2.3× in
 this fork's earlier measurements) and can turn survivors into spurious
-losses. [Its float32-tolerance variant](../upstream-cartesian-trajectories-float32-tol/README.md)
-traces the Metal leg at 1e-7 instead, the finest tolerance float32 honours.
+losses. [Its FP32-tolerance variant](../upstream-cartesian-trajectories-float32-tol/README.md)
+traces the Metal leg at 1e-7 instead, the finest tolerance FP32 honours.
 
 ## Results
 
 <!-- make_plots:summary -->
 | Machine | Runs | CPU ranks | 500 × 0.1 ms: CPU / GPU | Speedup | 1,000 × 0.1 ms: CPU / GPU | Speedup | Lost, CPU / GPU |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 8 | 0.2 s / 0.2 s | 1.1× | 0.4 s / 0.2 s | 1.9× | 0 / 0 |
+| MacBook Pro (Mac16,1) · Apple M4 · CPU 10 (4P+6E) · GPU 10-core · 16 GB · macOS 27.2.1 | 1 | 8 | 0.2 s / 0.2 s | 1.1× | 0.4 s / 0.2 s | 1.8× | 0 / 0 |
 
 Timings are each machine's medians over its runs of this benchmark (Runs), each of which
 times the GPU's ensembles 3 times, and the CPU's of up to 1,000 particles. A timing

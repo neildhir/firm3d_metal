@@ -99,8 +99,8 @@ same field.
 These two save every particle's trajectory. They are not in upstream's CI,
 and no CUDA run of them is on file, so their two legs are compared only
 with each other. Both keep upstream's tolerance of 1e-8. That is finer
-than float32 resolves, so it costs the Metal leg time and can turn
-survivors into spurious losses. Each has a float32-tolerance variant
+than Float32 (FP32) resolves, so it costs the Metal leg time and can turn
+survivors into spurious losses. Each has a FP32-tolerance variant
 (below).
 
 **[upstream-boozer-trajectories](upstream-boozer-trajectories/README.md).**
@@ -125,9 +125,9 @@ traces at an accuracy its precision honours.
 and
 [upstream-cartesian-trajectories-float32-tol](upstream-cartesian-trajectories-float32-tol/README.md).**
 These are the two trajectory workloads with the Metal leg at 1e-7, the
-finest tolerance float32 resolves, and the CPU leg at upstream's 1e-8. They
+finest tolerance FP32 resolves, and the CPU leg at upstream's 1e-8. They
 measure how fast Metal traces and saves the trajectories at an accuracy
-float32 can deliver, and whether loosening Metal to 1e-7 costs any
+FP32 can deliver, and whether loosening Metal to 1e-7 costs any
 agreement in losses with the CPU's double-precision trace.
 
 **[upstream-boozer-collisional-tight](upstream-boozer-collisional-tight/README.md).**
@@ -153,7 +153,7 @@ fork's original production benchmark. It traces alphas in the Wistell-A
 vacuum field scaled to ARIES-CS size, on a 48³ field table, at tolerance
 1e-6. Ensembles of up to 10,000 are traced for 1 ms to measure scaling and
 speedup, and 5,000 for 10 ms to compare loss-fraction curves and each
-marker's fate between the CPU (float64) and the GPU (float32).
+marker's fate between the CPU, in Float64 (FP64), and the GPU, in FP32.
 
 **[conservation-qh](conservation-qh/README.md).** This is an accuracy test
 against a ground truth rather than against the other leg. In the 2.5%-beta
@@ -163,5 +163,5 @@ therefore numerical error. It traces 5,000 alphas, uniform in volume, for
 0.1 ms at every
 combination of field resolution (16³ to 64³) and tolerance (1e-4 to 1e-10).
 For each combination it measures the median drift of p_η, divided by
-q·|ψ_edge|, together with the wall time. This shows how close float32 gets
-to float64 accuracy and what each costs.
+q·|ψ_edge|, together with the wall time. This shows how close FP32 gets
+to FP64 accuracy and what each costs.

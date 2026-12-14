@@ -1,0 +1,117 @@
+{
+  "case": "upstream-boozer-finitebeta",
+  "benchmark": "upstream-boozer-finitebeta",
+  "nparticles": 100000,
+  "tmax_s": 0.01,
+  "study_config": {
+    "description": "Metal against upstream's CUDA runs, all 100,000 alphas",
+    "reference": "perlmutter-a100",
+    "cases": {
+      "upstream-boozer-vacuum": {
+        "benchmark": "upstream-boozer-vacuum",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_vacuum_tracing_results.json"
+      },
+      "upstream-saw": {
+        "benchmark": "upstream-saw",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_saw_tracing_results.json"
+      },
+      "upstream-saw-nok": {
+        "benchmark": "upstream-saw-nok",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_saw_nok_tracing_results.json"
+      },
+      "upstream-boozer-finitebeta": {
+        "benchmark": "upstream-boozer-finitebeta",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_finitebeta_tracing_results.json"
+      },
+      "upstream-boozer-collisional": {
+        "benchmark": "upstream-boozer-collisional",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_collisional_tracing_results.json"
+      },
+      "upstream-cartesian-collisional": {
+        "benchmark": "upstream-cartesian-collisional",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_cartesian_collisional_tracing_results.json"
+      }
+    }
+  },
+  "benchmark_config": {
+    "kind": "loss",
+    "description": "fusion-birth alphas, ARIES-CS finite-beta field (upstream's example)",
+    "glance_title": "Upstream Boozer finite-beta",
+    "boozmn_file": "examples/inputs/boozmn_ariescs_low_res.nc",
+    "enforce_vacuum": false,
+    "gpu_table_from": "radial_interpolant",
+    "particle": {
+      "mass_kg": 6.644657345e-27,
+      "charge_C": 3.204353268e-19,
+      "energy_J": 5.639661751679999e-13
+    },
+    "interpolation": {
+      "resolution": 15,
+      "degree": 3
+    },
+    "tracing": {
+      "tmax_s": 0.01,
+      "tol": 1e-06
+    },
+    "scaling_nparticles": [
+      100,
+      500,
+      1000,
+      5000
+    ],
+    "validation": {
+      "nparticles": 10000,
+      "tmax_s": 0.01,
+      "tmin_s": 1e-05
+    },
+    "seed": 1,
+    "execution": {
+      "cpu_rank_memory_gb": 0.5
+    }
+  },
+  "fingerprints": {
+    "config": "8b239443e315dfd7f1a7fe686bd3ee1166c374a87a5beb511ca6cc9a363da198",
+    "equilibrium": "db75a8ee4992d38d5345d2ab3eaa910ace908f6afbd206ec45f5c33436f5deab",
+    "metal_sources": "bcadb4c9dc3941af42afe09ee628e9c1565d0fe17c870583fe94c9411a1068f8"
+  },
+  "firm3d_build": {
+    "path": "/Users/neildhir/Projects/firm3d_metal/src/firm3dpp.cpython-312-darwin.so",
+    "sha256": "43419af38dfbd9bca9eb983bf798027f777b71ce3bb3b19f99d73e636d900d08"
+  },
+  "commit": "8541abd0883aeb1184638673031358f815dfa7a7",
+  "dirty": false,
+  "machine": {
+    "model_name": "MacBook Pro",
+    "model_identifier": "Mac16,1",
+    "chip": "Apple M4",
+    "cpu_cores": 10,
+    "cpu_performance_cores": 4,
+    "cpu_efficiency_cores": 6,
+    "gpu_cores": 10,
+    "memory_gb": 16,
+    "macos": "27.2.1",
+    "macos_build": "26B131"
+  },
+  "started": "2026-12-08T22:15:48-0800",
+  "field_build_s": 0.11539602279663086,
+  "table_build_s": 0.04774808883666992,
+  "ensemble_sha256": "c9067ce38717441f543d6e4a9dd8e987ee99bfbe20683954545876a1ecf99f5e",
+  "trace": {
+    "wall_s": 109.98768281936646,
+    "others_cores": 0.272543205078046,
+    "thermal_state": "nominal"
+  },
+  "n_lost": 10919
+}

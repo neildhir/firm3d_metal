@@ -1,4 +1,4 @@
-# Benchmark: upstream's Cartesian trajectory example, float32 tolerance
+# Benchmark: upstream's Cartesian trajectory example, single-precision tolerance
 
 [← All benchmarks](../../README.md)
 
@@ -12,10 +12,10 @@ Float32 resolves relative changes of about 1.2e-7, its machine epsilon. At
 1e-8 the Metal leg's step control asks for more than the arithmetic can
 deliver, so it shrinks steps to chase rounding, which costs it time and can
 count surviving alphas as lost. At 1e-7 the Metal leg traces at the finest
-tolerance float32 honours.
+tolerance Float32 (FP32) honours.
 
 So this benchmark asks how fast Metal traces and saves these trajectories at
-an accuracy float32 can deliver. The speedup is at each precision's own
+an accuracy FP32 can deliver. The speedup is at each precision's own
 accuracy, not at matched tolerance. Both legs save about one row per
 microsecond, as in the original.
 

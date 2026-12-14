@@ -28,9 +28,6 @@ from tooling.analysis import physics_check as phys
 from tooling.plotting.common import (
     ONE_CPU_TIMING,
     ALPHA,
-    C_CPU,
-    C_GPU,
-    LINEWIDTH,
     SURFACE,
     TEXT,
     TIMING_NOTE,
@@ -38,6 +35,7 @@ from tooling.plotting.common import (
     Series,
     Tables,
     add_legend,
+    backend_line,
     tol_text,
     headline,
     mark_timings,
@@ -46,7 +44,10 @@ from tooling.plotting.common import (
     timings,
 )
 
-BACKENDS = (("cpu", C_CPU, "o"), ("metal", C_GPU, "s"))  # leg, colour, marker
+# leg -> its line (tooling.plotting.common.BACKEND_LINES) and whether its
+# individual cells are drawn filled (the CPU's) or open (the GPU's), so that
+# the two clouds part without colour
+BACKENDS = (("cpu", "cpu", True), ("metal", "gpu", False))
 CELL_ALPHA = 0.3  # the individual cells behind each front in work_precision.png
 
 
@@ -150,16 +151,14 @@ def drift_vs_tolerance_plot(
     )
     for ax, res in zip(axes, resolutions, strict=True):
         for s in series:
-            for leg, color, marker in BACKENDS:
+            for leg, backend, _ in BACKENDS:
                 cells = [c for c in leg_cells(s.run, leg) if c["resolution"] == res]
                 ax.loglog(
                     [c["tol"] for c in cells],
                     [c["drift"]["p50"] for c in cells],
-                    marker=marker,
-                    color=color,
-                    linestyle=s.linestyle,
-                    linewidth=LINEWIDTH,
+                    marker=s.marker,
                     alpha=ALPHA,
+                    **backend_line(backend),
                 )
         ax.invert_xaxis()  # tighter tolerances to the right
         ax.set_title(f"{res}³ field grid", color=TEXT, fontsize=10)
@@ -175,7 +174,7 @@ def drift_vs_tolerance_plot(
         color=TEXT,
         fontsize=11,
     )
-    add_legend(fig, series, backend_markers=True)
+    add_legend(fig, series)
     fig.savefig(outdir / "drift_vs_tolerance.png", dpi=200, facecolor=SURFACE)
     plt.close(fig)
 
@@ -186,24 +185,25 @@ def work_precision_plot(
     """Median drift against tracing time: all cells, and each backend's front."""
     fig, ax = plt.subplots(figsize=(7.2, 6.0), layout="constrained", facecolor=SURFACE)
     for s in series:
-        for leg, color, marker in BACKENDS:
+        for leg, backend, filled in BACKENDS:
+            line = backend_line(backend)
+            colour = line["color"]
             cells = leg_cells(s.run, leg)
             times = np.array([c["wall_s"] for c in cells])
             drifts = np.array([c["drift"]["p50"] for c in cells])
             ax.loglog(
-                times, drifts, marker, color=color, alpha=CELL_ALPHA, markersize=5
+                times,
+                drifts,
+                linestyle="none",
+                marker=s.marker,
+                color=colour,
+                markerfacecolor=colour if filled else "none",
+                alpha=CELL_ALPHA,
+                markersize=5,
             )
-            mark_timings(ax, times, drifts, cells, marker, color, timing_axis="x")
+            mark_timings(ax, times, drifts, cells, s.marker, colour, timing_axis="x")
             front_t, front_d = front(times, drifts)
-            ax.loglog(
-                front_t,
-                front_d,
-                marker=marker,
-                color=color,
-                linestyle=s.linestyle,
-                linewidth=LINEWIDTH,
-                alpha=ALPHA,
-            )
+            ax.loglog(front_t, front_d, marker=s.marker, alpha=ALPHA, **line)
     ax.set_xlabel("tracing wall time [s]", color=TEXT, fontsize=10)
     ax.set_ylabel("median p$_\\eta$ drift / (q ψ$_{edge}$)", color=TEXT, fontsize=10)
     ax.set_title(
@@ -213,7 +213,7 @@ def work_precision_plot(
         loc="left",
     )
     style_axis(ax)
-    add_legend(fig, series, backend_markers=True)
+    add_legend(fig, series)
     fig.savefig(outdir / "work_precision.png", dpi=200, facecolor=SURFACE)
     plt.close(fig)
 

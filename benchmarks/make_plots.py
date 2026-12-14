@@ -55,7 +55,7 @@ from tooling.plotting.common import (
     ALPHA,
     C_CPU,
     C_GPU,
-    C_REFERENCE,
+    C_NEUTRAL,
     LINEWIDTH,
     SURFACE,
     TEXT,
@@ -67,6 +67,9 @@ from tooling.plotting.common import (
     Tables,
     tol_text,
     add_legend,
+    backend_line,
+    step_histogram,
+    trace_line,
     check_comparable,
     headline,
     load_runs,
@@ -629,17 +632,19 @@ def distributions_plot(
     """
     tmax = cfg.ensemble().tmax_s
     v0 = cfg.particle.velocity
-    curves = []  # (final states, colour, line style)
+    curves: list[
+        tuple[np.ndarray, str, Series | None]
+    ] = []  # (states, backend, machine)
     for s, (cpu, gpu) in zip(series, traces, strict=True):
-        curves += [(cpu, C_CPU, s.linestyle), (gpu, C_GPU, s.linestyle)]
+        curves += [(cpu, "cpu", s), (gpu, "gpu", s)]
     extra: tuple[tuple[Line2D, str], ...] = ()
     if reference is not None and ref_states is not None:
         ref, _ = reference
-        curves.append((ref_states, C_REFERENCE, "-"))
+        curves.append((ref_states, "reference", None))
         extra = (
             (
-                Line2D([], [], color=C_REFERENCE, linewidth=LINEWIDTH),
-                f"{ref.label}, float64 (reference run)",
+                Line2D([], [], **backend_line("reference")),
+                f"{ref.label}, FP64 (reference run)",
             ),
         )
     variables = [
@@ -649,8 +654,8 @@ def distributions_plot(
     histogram_figure(
         series,
         [
-            (v, color, style)
-            for v, (_, color, style) in zip(variables, curves, strict=True)
+            (v, backend, machine)
+            for v, (_, backend, machine) in zip(variables, curves, strict=True)
         ],
         DISTRIBUTION_AXES,
         f"Final states of {cfg.ensemble().nparticles:,} markers, "
@@ -683,13 +688,13 @@ def survivors_plot(
     curves = []
     for s, (cpu, gpu) in zip(series, ends, strict=True):
         both = cpu.confined & gpu.confined
-        for trace, color in ((cpu, C_CPU), (gpu, C_GPU)):
+        for trace, backend in ((cpu, "cpu"), (gpu, "gpu")):
             variables = {"radial": trace.radial[both], "pitch": trace.pitch[both]}
             if trace.energy_error is not None:
                 variables["energy"] = np.log10(
                     np.maximum(np.abs(trace.energy_error[both]), ENERGY_ERROR_FLOOR)
                 )
-            curves.append((variables, color, s.linestyle))
+            curves.append((variables, backend, s))
     tmax = cfg.ensemble().tmax_s
     histogram_figure(
         series,
@@ -703,14 +708,15 @@ def survivors_plot(
 
 def histogram_figure(
     series: list[Series],
-    curves: list[tuple[dict[str, np.ndarray], str, str]],
+    curves: list[tuple[dict[str, np.ndarray], str, Series | None]],
     axes_labels: dict[str, str],
     title: str,
     path: Path,
     extra: tuple[tuple[Line2D, str], ...] = (),
 ) -> None:
     """One step-histogram panel per variable (axes_labels: key -> x label),
-    a curve per (variables, colour, line style), the legend below."""
+    a curve per (variables, backend, machine; None for a reference run's
+    trace), the legend below."""
     fig, axes = plt.subplots(
         1,
         len(axes_labels),
@@ -721,17 +727,13 @@ def histogram_figure(
     for ax, (key, xlabel) in zip(axes, axes_labels.items(), strict=True):
         pooled = np.concatenate([v[key] for v, _, _ in curves])
         bins = np.linspace(pooled.min(), pooled.max(), DISTRIBUTION_BINS + 1)
-        for v, color, linestyle in curves:
-            ax.hist(
-                v[key],
-                bins=bins,
-                density=True,
-                histtype="step",
-                color=color,
-                linestyle=linestyle,
-                linewidth=LINEWIDTH,
-                alpha=ALPHA,
+        for v, backend, s in curves:
+            kw = (
+                backend_line(backend) | {"alpha": ALPHA}
+                if s is None
+                else trace_line(backend, s, several=len(series) > 1)
             )
+            step_histogram(ax, v[key], bins, **kw)
         ax.set_xlabel(xlabel, color=TEXT, fontsize=10)
         style_axis(ax)
     axes[0].set_ylabel("probability density", color=TEXT, fontsize=10)
@@ -757,13 +759,13 @@ def scaling_plot(
     finals = []  # (n, speedup) at each machine's largest ensemble
     for s in series:
         n, t_cpu, t_gpu = scaling_arrays(s.run)
-        line = {"linestyle": s.linestyle, "linewidth": LINEWIDTH, "alpha": ALPHA}
-        ax.loglog(n, t_cpu, marker="o", color=C_CPU, **line)
-        ax.loglog(n, t_gpu, marker="s", color=C_GPU, **line)
-        mark_timings(ax, n, t_cpu, s.run.cpu["scaling"], "o", C_CPU)
-        mark_timings(ax, n, t_gpu, s.run.metal["scaling"], "s", C_GPU)
+        mark = {"marker": s.marker, "alpha": ALPHA}
+        ax.loglog(n, t_cpu, **backend_line("cpu"), **mark)
+        ax.loglog(n, t_gpu, **backend_line("gpu"), **mark)
+        mark_timings(ax, n, t_cpu, s.run.cpu["scaling"], s.marker, C_CPU)
+        mark_timings(ax, n, t_gpu, s.run.metal["scaling"], s.marker, C_GPU)
         speedup = t_cpu / t_gpu
-        ax2.semilogx(n, speedup, marker="o", color=TEXT_2, **line)
+        ax2.semilogx(n, speedup, color=C_NEUTRAL, linewidth=LINEWIDTH, **mark)
         finals.append((n[-1], speedup[-1]))
     ax.set_ylabel("wall time [s]", color=TEXT, fontsize=10)
     ax.set_title(
@@ -779,7 +781,7 @@ def scaling_plot(
     label_final_speedups(ax2, finals)
     for a in (ax, ax2):
         style_axis(a)
-    add_legend(fig, series, backend_markers=True)
+    add_legend(fig, series)
     fig.savefig(outdir / "scaling.png", dpi=200, facecolor=SURFACE)
     plt.close(fig)
 
@@ -790,10 +792,13 @@ def validation_plot(
     """Loss-fraction curves of the validation ensemble, CPU vs GPU."""
     fig, ax = plt.subplots(figsize=(7.2, 6.0), layout="constrained", facecolor=SURFACE)
     for s in series:
-        line = {"linestyle": s.linestyle, "linewidth": LINEWIDTH, "alpha": ALPHA}
-        for leg, color in ((s.run.cpu, C_CPU), (s.run.metal, C_GPU)):
+        for leg, backend in ((s.run.cpu, "cpu"), (s.run.metal, "gpu")):
             v = leg["validation"]
-            ax.loglog(v["loss_times_s"], v["loss_fraction"], color=color, **line)
+            ax.loglog(
+                v["loss_times_s"],
+                v["loss_fraction"],
+                **trace_line(backend, s, several=len(series) > 1),
+            )
     val = cfg.ensemble()
     if not any(
         max(leg["validation"]["loss_fraction"], default=0.0) > 0.0
@@ -823,7 +828,7 @@ def validation_plot(
         loc="left",
     )
     style_axis(ax)
-    add_legend(fig, series, backend_markers=False)
+    add_legend(fig, series)
     fig.savefig(outdir / "validation.png", dpi=200, facecolor=SURFACE)
     plt.close(fig)
 
@@ -838,13 +843,11 @@ def gpu_machines_plot(
         ax.loglog(
             n,
             t_gpu,
-            marker="s",
-            color=C_GPU,
-            linestyle=s.linestyle,
-            linewidth=LINEWIDTH,
+            marker=s.marker,
+            **backend_line("gpu"),
             alpha=ALPHA,
         )
-        mark_timings(ax, n, t_gpu, s.run.metal["scaling"], "s", C_GPU)
+        mark_timings(ax, n, t_gpu, s.run.metal["scaling"], s.marker, C_GPU)
     ax.set_xlabel("Monte Carlo samples", color=TEXT, fontsize=10)
     ax.set_ylabel("Metal GPU wall time [s]", color=TEXT, fontsize=10)
     ax.set_title(

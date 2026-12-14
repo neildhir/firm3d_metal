@@ -1,0 +1,27 @@
+# Study "lean-cpu": the suite's Boozer-path CPU legs rerun with a lean build of
+# firm3d's CPU guiding-centre tracer (no numpy allocation in the right-hand
+# side; upstream PR #111), against the same legs of the filed suite runs made
+# just before with upstream's tracer as shipped. Same Mac, same ranks, same
+# configs; compared by tooling/lean_cpu.py.
+
+lean:
+  branch: exp/lean-cpu-rhs # the fork's branch of the lean build
+  commit: 4bc1d483c9fa4660c892762ca0f7d769427ed4d0
+  upstream_pr: 111 # ColumbiaStellaratorTheory/firm3d pull request carrying it
+
+# the lean legs' outputs, relative to benchmarks/
+results: studies/lean-cpu/results/2026-12-08_Mac16-1_M4-10gpu
+
+# benchmark -> the filed suite run (upstream's tracer) its lean leg is
+# compared with, relative to benchmarks/: the newest filed run of each when
+# the lean legs ran (2026-12-08 01:22-02:21)
+baselines:
+  upstream-saw: results/upstream-saw/2026-12-08-0007_Mac16-1_M4-10gpu_neildhir
+  upstream-saw-nok: results/upstream-saw-nok/2026-12-08-0044_Mac16-1_M4-10gpu_neildhir
+  upstream-boozer-vacuum: results/upstream-boozer-vacuum/2026-12-07-2319_Mac16-1_M4-10gpu_neildhir
+  upstream-boozer-finitebeta: results/upstream-boozer-finitebeta/2026-12-07-2245_Mac16-1_M4-10gpu_neildhir
+  alpha-loss-wistell-a: results/alpha-loss-wistell-a/2026-12-07-2200_Mac16-1_M4-10gpu_neildhir
+  upstream-boozer-collisional: results/upstream-boozer-collisional/2026-12-07-2211_Mac16-1_M4-10gpu_neildhir
+  upstream-boozer-trajectories: results/upstream-boozer-trajectories/2026-12-07-2307_Mac16-1_M4-10gpu_neildhir
+  upstream-boozer-collisional-tight: results/upstream-boozer-collisional-tight/2026-12-07-2221_Mac16-1_M4-10gpu_neildhir
+  conservation-qh: results/conservation-qh/2026-12-07-2207_Mac16-1_M4-10gpu_neildhir

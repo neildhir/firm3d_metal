@@ -40,11 +40,21 @@ FIELD_CHECK_MAX_PITCH = 0.99
 # bands of starting s the field check reports apart: the axis region, where
 # the codes' near-axis continuations differ, and the rest
 FIELD_CHECK_BANDS = (0.0, 0.01, 0.05, 1.0)
-C_SIMPLE = pc.C_REFERENCE
-C_SIMPLE_RK = "#8a5cd0"  # validated with the three above (CVD dE >= 9)
 NO_VALUE = "–"  # an empty table cell fails markdownlint's table style (MD060)
 PILOT_SUFFIX = "-pilot"  # a run of the first 100 markers, sizing the full one
-COLOURS = {"firm3d-cpu": pc.C_CPU, "firm3d-gpu": pc.C_GPU, "rk45": C_SIMPLE_RK}
+# each trace drawn, by label: a palette colour and a line style no other trace
+# has, so that the traces part without colour vision (FIRM3D's two legs as
+# the suite draws them)
+TRACE_LOOKS: dict[str, tuple[str, Any]] = {
+    "firm3d-cpu": (pc.C_CPU, "-"),
+    "firm3d-gpu": (pc.C_GPU, "--"),
+    "symplectic": (pc.PALETTE["Reddish Purple"], "-."),
+    "rk45": (pc.PALETTE["Sky Blue"], ":"),
+    "ascot": (pc.PALETTE["Orange"], (0, (6, 1.5, 1, 1.5, 1, 1.5))),
+    "ascot-300": (pc.PALETTE["Black"], (0, (1, 2))),
+    "ascot-pilot-fine": (pc.PALETTE["Orange"], (0, (8, 2))),
+    "ascot-pilot-300": (pc.PALETTE["Black"], (0, (3, 1, 1, 1))),
+}
 
 
 def main(argv: list[str]) -> None:
@@ -337,15 +347,18 @@ def plotted(traces: dict[str, cmp.Trace]) -> dict[str, cmp.Trace]:
     return {k: v for k, v in traces.items() if not k.endswith(PILOT_SUFFIX)}
 
 
-def colour(label: str) -> str:
-    """A trace's colour: FIRM3D's legs as the suite draws them, SIMPLE's
-    integrators in their own; a pilot as its full run."""
-    return COLOURS.get(label.removesuffix("-pilot"), C_SIMPLE)
+def look(label: str) -> dict[str, Any]:
+    """A trace's line: its colour and line style (TRACE_LOOKS), width, alpha.
 
-
-def line_style(label: str) -> str:
-    """Dashed for a pilot run."""
-    return "--" if label.endswith("-pilot") else "-"
+    Raises
+    ------
+    KeyError
+        For a trace TRACE_LOOKS does not list: give it a look of its own.
+    """
+    if label not in TRACE_LOOKS:
+        raise KeyError(f"trace {label!r}: add its colour and line style to TRACE_LOOKS")
+    colour, linestyle = TRACE_LOOKS[label]
+    return {"color": colour, "ls": linestyle, "lw": pc.LINEWIDTH, "alpha": pc.ALPHA}
 
 
 def plot_loss_fraction(case: st.Case, data: CaseData) -> Figure:
@@ -355,10 +368,8 @@ def plot_loss_fraction(case: st.Case, data: CaseData) -> Figure:
     entries = []
     for label, trace in plotted(data.traces).items():
         frac, low, high = cmp.loss_curve(trace, times, case.tmax_s)
-        kw = {"color": colour(label), "alpha": pc.ALPHA}
-        ax.step(
-            times, 100 * frac, where="post", lw=pc.LINEWIDTH, ls=line_style(label), **kw
-        )
+        kw = look(label)
+        ax.step(times, 100 * frac, where="post", **kw)
         ax.fill_between(
             times,
             100 * low,
@@ -368,12 +379,7 @@ def plot_loss_fraction(case: st.Case, data: CaseData) -> Figure:
             alpha=0.12,
             color=kw["color"],
         )
-        entries.append(
-            (
-                Line2D([], [], ls=line_style(label), lw=pc.LINEWIDTH, **kw),
-                f"{label} ({trace.n})",
-            )
-        )
+        entries.append((Line2D([], [], **kw), f"{label} ({trace.n})"))
     ax.set_xscale("log")
     ax.set_xlabel("time [s]")
     ax.set_ylabel("markers lost [%]")
@@ -391,12 +397,7 @@ def plot_loss_times(case: st.Case, data: CaseData) -> Figure:
         t = np.sort(trace.final[trace.lost(case.tmax_s), 0])
         if not t.size:
             continue
-        kw = {
-            "color": colour(label),
-            "alpha": pc.ALPHA,
-            "lw": pc.LINEWIDTH,
-            "ls": line_style(label),
-        }
+        kw = look(label)
         ax.step(t, np.arange(1, t.size + 1) / t.size, where="post", **kw)
         entries.append((Line2D([], [], **kw), f"{label} ({t.size} lost)"))
     ax.set_xscale("log")
@@ -413,19 +414,14 @@ def plot_start_s(case: st.Case, data: CaseData) -> Figure:
     fig, ax = plt.subplots(figsize=FIGURE_SIZE_IN, layout="constrained")
     s0 = data.markers["points"][:, 0]
     entries = []
-    all_kw = {"color": pc.TEXT, "alpha": 0.5, "lw": 1.0, "ls": ":"}
+    all_kw = {"color": pc.C_NEUTRAL, "alpha": 0.5, "lw": 1.0, "ls": ":"}
     ax.step(np.sort(s0), np.arange(1, s0.size + 1) / s0.size, where="post", **all_kw)
     entries.append((Line2D([], [], **all_kw), f"all {s0.size} markers"))
     for label, trace in plotted(data.traces).items():
         s = np.sort(s0[: trace.n][trace.lost(case.tmax_s)])
         if not s.size:
             continue
-        kw = {
-            "color": colour(label),
-            "alpha": pc.ALPHA,
-            "lw": pc.LINEWIDTH,
-            "ls": line_style(label),
-        }
+        kw = look(label)
         ax.step(s, np.arange(1, s.size + 1) / s.size, where="post", **kw)
         entries.append((Line2D([], [], **kw), f"{label}: {s.size} lost"))
     ax.axvline(cmp.AXIS_S, color=pc.GRID, lw=1.0)
@@ -439,8 +435,15 @@ def plot_start_s(case: st.Case, data: CaseData) -> Figure:
 
 
 def legend_below(fig: Figure, entries: list[tuple[Line2D, str]]) -> None:
-    """The figure's legend, below its axes."""
+    """The figure's legend, below its axes.
+
+    Raises
+    ------
+    ValueError
+        If two entries differ only in colour (pc.check_distinct_without_colour).
+    """
     handles, labels = zip(*entries, strict=True)
+    pc.check_distinct_without_colour(list(handles), list(labels))
     fig.legend(
         handles,
         labels,

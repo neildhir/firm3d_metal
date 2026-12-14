@@ -1,0 +1,20 @@
+2026-12-08 01:22:15 start: upstream-saw upstream-saw-nok upstream-boozer-vacuum upstream-boozer-finitebeta alpha-loss-wistell-a upstream-boozer-collisional upstream-boozer-trajectories upstream-boozer-collisional-tight conservation-qh (lean 4bc1d483c9fa4660c892762ca0f7d769427ed4d0, /Users/neildhir/Projects/firm3d_metal/.claude/worktrees/agent-abb590d5ef0edae6d/src/firm3dpp.cpython-312-darwin.so)
+2026-12-08 01:22:16 upstream-saw: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 01:33:37 upstream-saw: rc=0 after 681 s (incl. queueing)
+2026-12-08 01:35:08 upstream-saw-nok: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 01:44:58 upstream-saw-nok: rc=0 after 590 s (incl. queueing)
+2026-12-08 01:46:29 upstream-boozer-vacuum: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 01:49:44 upstream-boozer-vacuum: rc=0 after 195 s (incl. queueing)
+2026-12-08 01:51:15 upstream-boozer-finitebeta: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 01:57:25 upstream-boozer-finitebeta: rc=0 after 370 s (incl. queueing)
+2026-12-08 01:58:56 alpha-loss-wistell-a: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 02:00:52 alpha-loss-wistell-a: rc=0 after 116 s (incl. queueing)
+2026-12-08 02:02:23 upstream-boozer-collisional: mpiexec -n 10  -m tooling.legs.cpu_collisions
+2026-12-08 02:05:30 upstream-boozer-collisional: rc=0 after 187 s (incl. queueing)
+2026-12-08 02:07:01 upstream-boozer-trajectories: mpiexec -n 10  -m tooling.legs.cpu_loss
+2026-12-08 02:08:25 upstream-boozer-trajectories: rc=0 after 84 s (incl. queueing)
+2026-12-08 02:09:56 upstream-boozer-collisional-tight: mpiexec -n 10  -m tooling.legs.cpu_collisions
+2026-12-08 02:19:38 upstream-boozer-collisional-tight: rc=0 after 582 s (incl. queueing)
+2026-12-08 02:21:09 conservation-qh: mpiexec -n 10 -x VECLIB_MAXIMUM_THREADS=1 -x OMP_NUM_THREADS=1 -m tooling.legs.cpu_conservation
+2026-12-08 02:21:51 conservation-qh: rc=0 after 42 s (incl. queueing)
+2026-12-08 02:21:51 done

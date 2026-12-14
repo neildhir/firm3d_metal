@@ -270,4 +270,5 @@ def provenance(
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    with mach.kept_awake():
+        main(sys.argv[1:])

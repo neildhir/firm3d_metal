@@ -1,0 +1,156 @@
+{
+  "case": "upstream-cartesian-collisional",
+  "benchmark": "upstream-cartesian-collisional",
+  "nparticles": 100000,
+  "tmax_s": 0.01,
+  "study_config": {
+    "description": "Metal against upstream's CUDA runs, all 100,000 alphas",
+    "reference": "perlmutter-a100",
+    "cases": {
+      "upstream-boozer-vacuum": {
+        "benchmark": "upstream-boozer-vacuum",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_vacuum_tracing_results.json"
+      },
+      "upstream-saw": {
+        "benchmark": "upstream-saw",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_saw_tracing_results.json"
+      },
+      "upstream-saw-nok": {
+        "benchmark": "upstream-saw-nok",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_saw_nok_tracing_results.json"
+      },
+      "upstream-boozer-finitebeta": {
+        "benchmark": "upstream-boozer-finitebeta",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_finitebeta_tracing_results.json"
+      },
+      "upstream-boozer-collisional": {
+        "benchmark": "upstream-boozer-collisional",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_boozer_collisional_tracing_results.json"
+      },
+      "upstream-cartesian-collisional": {
+        "benchmark": "upstream-cartesian-collisional",
+        "nparticles": 100000,
+        "tmax_s": 0.01,
+        "cuda_summary": "gpu_cartesian_collisional_tracing_results.json"
+      }
+    }
+  },
+  "benchmark_config": {
+    "kind": "cartesian_collisions",
+    "description": "alphas with collisions, ATEN coil field, Cartesian coordinates (upstream's example)",
+    "glance_title": "Upstream Cartesian collisional",
+    "boozmn_file": "examples/inputs/wout_aten_rescaled.nc",
+    "enforce_vacuum": true,
+    "gpu_table_from": "interpolated_field",
+    "coils": {
+      "coils_file": "examples/inputs/coils.curves_22_7_21",
+      "wout_file": "examples/inputs/wout_aten_rescaled.nc",
+      "order": 12,
+      "points_per_period": 20,
+      "launch_s": 0.3,
+      "classifier_h": 0.1,
+      "classifier_p": 2
+    },
+    "particle": {
+      "mass_kg": 6.644657345e-27,
+      "charge_C": 3.204353268e-19,
+      "energy_J": 5.639661751679999e-13
+    },
+    "backgrounds": {
+      "density_m3": 1e+20,
+      "temperature_eV": 11500.0,
+      "grid_points": 512,
+      "species": [
+        {
+          "name": "deuterium",
+          "mass_kg": 3.34524384738e-27,
+          "charge_C": 1.602176634e-19,
+          "density_fraction": 0.5
+        },
+        {
+          "name": "tritium",
+          "mass_kg": 5.01786577107e-27,
+          "charge_C": 1.602176634e-19,
+          "density_fraction": 0.5
+        },
+        {
+          "name": "electrons",
+          "mass_kg": 9.1093837015e-31,
+          "charge_C": -1.602176634e-19,
+          "density_fraction": 1.0
+        }
+      ]
+    },
+    "interpolation": {
+      "resolution": 15,
+      "degree": 3
+    },
+    "tracing": {
+      "tmax_s": 0.01,
+      "tol": 1e-06,
+      "rng_seed": 0
+    },
+    "scaling_nparticles": [
+      100,
+      500,
+      1000,
+      5000
+    ],
+    "validation": {
+      "nparticles": 10000,
+      "tmax_s": 0.01,
+      "tmin_s": 1e-05
+    },
+    "sampling": {
+      "scheme": "global_seed",
+      "population": 100000
+    },
+    "seed": 8,
+    "execution": {
+      "cpu_rank_memory_gb": 1.5
+    }
+  },
+  "fingerprints": {
+    "config": "03b6b528bbe492a86295cf5036e52c66ede808ae6ea557c29febc86c0c185c0d",
+    "equilibrium": "df3bd78b36ba0cd32a3f7f3034729fe9d977ce3f1db406034e0846e59ed6fe9a",
+    "metal_sources": "bcadb4c9dc3941af42afe09ee628e9c1565d0fe17c870583fe94c9411a1068f8"
+  },
+  "firm3d_build": {
+    "path": "/Users/neildhir/Projects/firm3d_metal/src/firm3dpp.cpython-312-darwin.so",
+    "sha256": "43419af38dfbd9bca9eb983bf798027f777b71ce3bb3b19f99d73e636d900d08"
+  },
+  "commit": "8541abd0883aeb1184638673031358f815dfa7a7",
+  "dirty": false,
+  "machine": {
+    "model_name": "MacBook Pro",
+    "model_identifier": "Mac16,1",
+    "chip": "Apple M4",
+    "cpu_cores": 10,
+    "cpu_performance_cores": 4,
+    "cpu_efficiency_cores": 6,
+    "gpu_cores": 10,
+    "memory_gb": 16,
+    "macos": "27.2.1",
+    "macos_build": "26B131"
+  },
+  "started": "2026-12-08T22:09:53-0800",
+  "field_build_s": 7.306318998336792,
+  "table_build_s": 5.3049352169036865,
+  "ensemble_sha256": "8a46829f9d15af3dadc16b5610d6ff0fae2d1e2aa8201f5d1addb74711f5c379",
+  "trace": {
+    "wall_s": 162.644024848938,
+    "others_cores": 0.5337444992064422,
+    "thermal_state": "nominal"
+  },
+  "n_lost": 73
+}

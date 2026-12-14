@@ -15,7 +15,7 @@ changes for Neil to choose from.
 - **About a third of the GPU's slots do no useful work.** Of the lane-steps in SIMD-groups that are still
   stepping, 27–39% belong to particles that have already finished. A further 21–27% of attempted steps are
   rejected by the step controller, 40% for SAW. Only 37–56% of slot-steps advance a particle.
-- **Compensated state summation fixes most of the float32 conservation floor, at no cost.** On
+- **Compensated state summation fixes most of the Float32 (FP32) conservation floor, at no cost.** On
   conservation-qh at tol 1e-10, the median p_eta drift falls from 5.0e-6 to 3.5e-7 at 64³, against the
   CPU's 1.7e-7. Tight-tolerance cells also take 25–28% less time.
 - **The Cartesian-trajectories 0.8× is a bug.** `CatapultCartesianField` hands the GPU a table that is
@@ -307,7 +307,7 @@ call:
 - Threaded: `BoozerSplineField` and `BoozerRadialInterpolant` without a communicator. Every other field,
   and every machine with one CPU, keeps the serial loop.
 - Every suite benchmark's table, built with `bc.build_field(cfg)` as the legs build it, is byte-identical
-  to master's (SHA-256 of the float64 table, and maxJ). That covers conservation-qh at all four
+  to master's (SHA-256 of the Float64 (FP64) table, and maxJ). That covers conservation-qh at all four
   resolutions and both SAW tables.
 
 | Field | Resolution | Serial (master) | Threaded | Speedup |
@@ -320,8 +320,8 @@ call:
 How the timings were taken:
 
 - Means of two runs each, alternated, in one process under the machine lock, from `boozer_interpolant` in
-  float64.
-- Peak RSS of a fresh process building the 64³ float64 table: 4.35 GB serial, 5.71 GB threaded. That is
+  FP64.
+- Peak RSS of a fresh process building the 64³ FP64 table: 4.35 GB serial, 5.71 GB threaded. That is
   about 0.2 GB per extra thread, for its copy's `ndsplines` workspace.
 
 **Why threads.** The evaluation is numpy and `ndsplines` work, which releases the GIL:
@@ -370,10 +370,10 @@ How the timings were taken:
   - the GPU busy 59–80% of the loop;
   - 14% Python bookkeeping in `_save_trajectories`.
 
-## 8. The float32 conservation floor: compensated state summation
+## 8. The FP32 conservation floor: compensated state summation
 
 - **Clock and state.** Master already keeps the clock as a Kahan sum (`t_lo`). The state is not
-  compensated: the kernel adds each stage's increments onto the float32 state one term at a time, as CUDA
+  compensated: the kernel adds each stage's increments onto the FP32 state one term at a time, as CUDA
   does, so every stage rounds up to 6 times against the state's magnitude.
 - **The hypothesis.** The floor is state rounding. Evidence: on master, tightening the tolerance from
   1e-8 to 1e-10 raises the drift from 1.9e-6 to 5.2e-6 at 32³. Rounding that accumulates per step grows
@@ -382,9 +382,9 @@ How the timings were taken:
 - **The deciding experiment.** Run the conservation-qh Metal leg (5000 markers, 100 µs, dt_save 10 µs)
   at 32³ and 64³, tol 1e-8 and 1e-10, under three state sums: master's; increment-first (sum a stage's
   increments, then add them to the state once); and increment-first plus a compensated (Kahan) accepted
-  state, which keeps a float32 compensation term per component across dispatches.
+  state, which keeps a FP32 compensation term per component across dispatches.
   - The floor is state rounding if the compensated drift falls towards the CPU's.
-  - It is the float32 table or RHS if the drift does not move.
+  - It is the FP32 table or RHS if the drift does not move.
 
 | Cell | Master | Increment-first | + Kahan state | CPU (filed) | Master wall | Kahan wall |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -433,7 +433,7 @@ Ranked by measured or bounded gain per unit of cost and risk.
 | I | A PI step controller, or C¹ SAW profiles | numerical | Bounded: rejections are 21–27% (SAW 40%) of attempted steps; a PI controller typically rejects well under that, so about 10–20% fewer steps (estimate) | Small in the kernel; must change the CPU too for comparable benchmarks | Medium; changes trajectories on both backends and departs from upstream |
 | J | Deduplicate the table (store each grid point once, 2.3× smaller at 64³) | speed and memory | Bound from the resolution sweep: at most about 15% for 170 MB tables, none for cache-sized tables, possibly negative (16 short segments per interpolant instead of 2 full lines); memory 2.3× smaller | Medium: new layout, new gather | Medium |
 | K | Hand the last few particles to the CPU | speed | Bounded by the tail: 14% of alpha-loss GPU time, about 0 on traces without stragglers | Large (a hybrid scheduler) | Medium |
-| L | GPU symplectic integration | numerical | Long-time conservation, not speed; B already brings the float32 floor within 2× of the CPU | Large: implicit steps, per-particle iteration counts diverge in a SIMD-group, needs second derivatives in the table | High |
+| L | GPU symplectic integration | numerical | Long-time conservation, not speed; B already brings the FP32 floor within 2× of the CPU | Large: implicit steps, per-particle iteration counts diverge in a SIMD-group, needs second derivatives in the table | High |
 
 Not GPU changes, but bearing on the headline numbers:
 
@@ -463,7 +463,7 @@ Not GPU changes, but bearing on the headline numbers:
 1. Fix A, the Cartesian table copy? It is a missed piece of eb957f71 rather than a new idea, with bitwise
    identical results.
 2. Adopt B (increment-first plus Kahan state)? It changes trajectories, so the suite's Metal results would
-   need a rerun. It removes most of the float32 conservation gap. Tell upstream about the CUDA
+   need a rerun. It removes most of the FP32 conservation gap. Tell upstream about the CUDA
    equivalent?
 3. Which speed items to prototype: C (compaction) and D (dispatch size) for the GPU, E (parallel table
    build) for setup.

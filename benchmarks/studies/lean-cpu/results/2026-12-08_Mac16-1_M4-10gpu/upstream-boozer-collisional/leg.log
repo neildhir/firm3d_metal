@@ -1,0 +1,19 @@
+About to try reading VMEC wout file /Users/neildhir/Projects/firm3d_metal/.claude/worktrees/agent-abb590d5ef0edae6d/examples/inputs/wout_aten_rescaled.nc
+Read ns=201, mpol=8, ntor=8, mnmax=128, mnmax_nyq=426
+equilibrium build: 6.3 s
+n=100: 0.90 s wall (timing 1 of 3)
+n=100: 0 lost
+n=500: 4.33 s wall (timing 1 of 3)
+n=500: 0 lost
+n=1000: 8.64 s wall (timing 1 of 3)
+n=1000: 0 lost
+n=5000: 44.35 s wall (timing 1 of 1)
+n=5000: 0 lost
+validation n=10000, tmax=0.01: 88.50 s wall (timing 1 of 1)
+validation n=10000: 1 lost, mean v/v0 0.96106
+n=100: 0.92 s wall (timing 2 of 3)
+n=500: 4.43 s wall (timing 2 of 3)
+n=1000: 8.85 s wall (timing 2 of 3)
+n=100: 0.94 s wall (timing 3 of 3)
+n=500: 4.43 s wall (timing 3 of 3)
+n=1000: 8.87 s wall (timing 3 of 3)

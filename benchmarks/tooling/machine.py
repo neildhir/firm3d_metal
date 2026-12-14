@@ -9,6 +9,7 @@ ctypes) are used, so this adds no dependencies; serial numbers and hardware
 UUIDs are deliberately not recorded.
 """
 
+import contextlib
 import ctypes
 import json
 import os
@@ -16,11 +17,33 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from typing import Any
 
 THERMAL_STATES = ("nominal", "fair", "serious", "critical")  # NSProcessInfo order
 LIBOBJC = "/usr/lib/libobjc.A.dylib"
 FOUNDATION = "/System/Library/Frameworks/Foundation.framework/Foundation"
+
+
+@contextlib.contextmanager
+def kept_awake() -> Iterator[None]:
+    """Keep the Mac from idle-sleeping while the block runs.
+
+    An idle Mac sleeps some minutes after its display turns off, and a timed
+    region it sleeps through counts the sleep: a 90 s trace was once filed
+    at over 1,000 s. ``caffeinate -i`` holds the assertion against idle sleep
+    (closing the lid still sleeps the Mac); ``-w`` ties it to this process,
+    so it lapses even if this one is killed. Off macOS it does nothing.
+    """
+    if sys.platform != "darwin":
+        yield
+        return
+    awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    try:
+        yield
+    finally:
+        awake.terminate()
+        awake.wait()
 
 
 def _run(*cmd: str) -> str:
