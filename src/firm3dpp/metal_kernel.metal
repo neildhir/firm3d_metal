@@ -48,17 +48,6 @@ constant int N_DERIV_OUTPUTS = 4;
 // a trace dispatch's slot that traces no particle; must match NO_PARTICLE in
 // metal_wrapper.mm
 constant uint NO_PARTICLE = 0xFFFFFFFFu;
-// Consecutive attempts with a non-finite step error after which adjust_time
-// gives a particle up (marks it with a NaN step); must match
-// _MAX_NONFINITE_ATTEMPTS in firm3d/catapult/tracing.py, whose warning quotes
-// it. Each such attempt is rejected
-// and cuts the step 5x. While the RHS is finite at the particle's own state,
-// shrinking the step brings every stage point back to that state: within
-// about 12 cuts in float32 the stages round to it exactly, the error estimate
-// is then zero (the error weights sum to zero), and the step is accepted. So
-// only a state whose own RHS is non-finite (such as a start on the magnetic
-// axis, where the Boozer RHS divides by s = 0) reaches this many.
-constant uchar MAX_NONFINITE_ATTEMPTS = 20;
 // build_state and adjust_time give each thread one state variable of one
 // particle
 static_assert(THREADS_PER_BLOCK == N_DERIV_OUTPUTS*PARTICLES_PER_BLOCK,
@@ -250,6 +239,32 @@ inline void interpolate(int n,
     }
 }
 
+// cos(theta) and sin(theta) from the pseudo-Cartesian (x1, x2) = s (cos, sin).
+// Off the axis this is (x1, x2) / s as computed so far. On the axis, where
+// (x1, x2) = (0, 0), theta is taken as 0, as the CPU tracer does; and where
+// x1*x1 + x2*x2 underflows (s below about 1e-19), the pair is rescaled first.
+// Only those two cases, which gave NaN or inf before, take the other branches.
+inline float2 cos_sin_theta(float x1, float x2) {
+    const float inv_s = 1.0f / sqrt(x1*x1 + x2*x2);
+    if (isfinite(inv_s)) {
+        return float2(x1*inv_s, x2*inv_s);
+    }
+    const float m = max(fabs(x1), fabs(x2));
+    if (m == 0.0f) {
+        return float2(1.0f, 0.0f);
+    }
+    const float a = x1 / m;
+    const float b = x2 / m;
+    const float r = sqrt(a*a + b*b);
+    return float2(a / r, b / r);
+}
+
+// atan2(y, x), with atan2(0, 0) = 0 as in C and CUDA: Metal's atan2 returns
+// NaN there, which made a start on the magnetic axis a NaN field and RHS.
+inline float atan2_axis(float y, float x) {
+    return (x == 0.0f && y == 0.0f) ? 0.0f : atan2(y, x);
+}
+
 // Guiding-center RHS in a vacuum Boozer field; pointers are pre-offset by the
 // particle index, as in cuda_kernel.cu::rhs_GC_BoozerVacuum.
 inline void rhs_boozer_vacuum(int deriv_id,
@@ -263,6 +278,10 @@ inline void rhs_boozer_vacuum(int deriv_id,
     float x2 = x_temp[2*PARTICLES_PER_BLOCK];
 
     float inv_s = 1.0f / sqrt(x1*x1 + x2*x2);
+    // inv_s is inf on the axis and where s underflows; the original
+    // expressions are kept elsewhere, so their rounding is unchanged
+    const bool off_axis = isfinite(inv_s);
+    const float2 cs = cos_sin_theta(x1, x2);
     float v_par = x_temp[4*PARTICLES_PER_BLOCK];
 
     float modB = block_interpolants[0*PARTICLES_PER_BLOCK];
@@ -283,8 +302,10 @@ inline void rhs_boozer_vacuum(int deriv_id,
     float sdot = -dmodBdtheta*(fak1 * P.inv_psi0_charge);
     float tdot = dmodBds*(fak1 * P.inv_psi0_charge) + iota*(v_par*modB_inv_G);
 
-    derivs[(4*deriv_id + 0)*PARTICLES_PER_BLOCK] = sdot*x1*inv_s - x2*tdot;
-    derivs[(4*deriv_id + 1)*PARTICLES_PER_BLOCK] = sdot*x2*inv_s + x1*tdot;
+    derivs[(4*deriv_id + 0)*PARTICLES_PER_BLOCK] =
+        off_axis ? sdot*x1*inv_s - x2*tdot : sdot*cs.x - x2*tdot;
+    derivs[(4*deriv_id + 1)*PARTICLES_PER_BLOCK] =
+        off_axis ? sdot*x2*inv_s + x1*tdot : sdot*cs.y + x1*tdot;
     derivs[(4*deriv_id + 2)*PARTICLES_PER_BLOCK] = v_par*modB_inv_G;
     derivs[(4*deriv_id + 3)*PARTICLES_PER_BLOCK] = -(iota*dmodBdtheta + dmodBdzeta)*mu_val*modB_inv_G;
 }
@@ -301,7 +322,7 @@ inline void rhs_boozer_general(int deriv_id,
     float x2 = x_temp[2*PARTICLES_PER_BLOCK];
 
     float s = sqrt(x1*x1 + x2*x2);
-    float theta = atan2(x2, x1);
+    float theta = atan2_axis(x2, x1);
     float v_par = x_temp[4*PARTICLES_PER_BLOCK];
 
     float modB = block_interpolants[0*PARTICLES_PER_BLOCK];
@@ -480,10 +501,10 @@ inline void rhs_boozer_vacuum_saw(int deriv_id,
         float x2 = x_temp[2*PARTICLES_PER_BLOCK + p];
 
         float s = sqrt(x1*x1 + x2*x2);
-        float inv_s = 1.0f / s;
-        float cos_theta = x1*inv_s;
-        float sin_theta = x2*inv_s;
-        float theta = atan2(x2, x1);
+        const float2 cs = cos_sin_theta(x1, x2);
+        float cos_theta = cs.x;
+        float sin_theta = cs.y;
+        float theta = atan2_axis(x2, x1);
 
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
         float v_par = x_temp[4*PARTICLES_PER_BLOCK + p];
@@ -605,10 +626,10 @@ inline void rhs_boozer_nok_saw(int deriv_id,
         float x2 = x_temp[2*PARTICLES_PER_BLOCK + p];
 
         float s = sqrt(x1*x1 + x2*x2);
-        float inv_s = 1.0f / s;
-        float theta = atan2(x2, x1);
-        float cos_theta = x1*inv_s;
-        float sin_theta = x2*inv_s;
+        float theta = atan2_axis(x2, x1);
+        const float2 cs = cos_sin_theta(x1, x2);
+        float cos_theta = cs.x;
+        float sin_theta = cs.y;
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
         float v_par = x_temp[4*PARTICLES_PER_BLOCK + p];
 
@@ -799,7 +820,7 @@ inline void map_to_grid_boozer(threadgroup float* interp_pt,
     symmetry_exploited[tid] = x2 < 0.0f;
 
     // periodicity in the B-field with sin(theta) unchanged: atan2 in [-pi, pi]
-    float t = atan2(fabs(x2), x1);
+    float t = atan2_axis(fabs(x2), x1);
     interp_pt[PARTICLES_PER_BLOCK + tid] = t;
 
     float z = x_temp[3*PARTICLES_PER_BLOCK + tid]; // zeta
@@ -1331,11 +1352,9 @@ inline void collision_kick(thread float& v, thread float& xi, float s, float h,
 // cuda_kernel.cu::adjust_time. step is the last stage's build_state step, and
 // state_lo the thread's compensation term, which an accepted step updates;
 // particle is the thread's slot's (its Philox stream) where tid < 8.
-// nonfinite counts each particle's consecutive non-finite step errors.
 inline void adjust_time(threadgroup float* t,
                         threadgroup float* t_lo,
                         threadgroup float* dt,
-                        threadgroup uchar* nonfinite,
                         threadgroup const float* tmax,
                         threadgroup float* state,
                         device float* derivs,
@@ -1373,6 +1392,11 @@ inline void adjust_time(threadgroup float* t,
         const float atol_i = (P.rescale_abstol != 0) && (state_id == 3)
                            ? P.atol * P.v_total : P.atol;
         error_elt = fabs(error_elt) / (atol_i + P.rtol*(fabs(state_i) + dt_p*fabs(deriv_i)));
+        // Metal's max returns the other argument when one is NaN, so a NaN
+        // in one state variable's error would drop out of the reduction
+        // below and the step could be accepted with a NaN in its state:
+        // count any non-finite error as infinite before reducing
+        error_elt = isfinite(error_elt) ? error_elt : INFINITY;
     }
 
     // maximum error across the 4 state variables of each particle
@@ -1380,8 +1404,7 @@ inline void adjust_time(threadgroup float* t,
     error_elt = max(error_elt, simd_shuffle_down(error_elt, 8));
 
     const float max_err = simd_shuffle(error_elt, (ushort)p);
-    // a non-finite error (a NaN or infinite RHS at some stage) rejects the
-    // step, explicitly rather than through comparisons with a NaN
+    // infinite exactly when some stage's RHS was non-finite: a rejected step
     const bool finite_err = isfinite(max_err);
     const bool accept = active && finite_err && (max_err <= 1.0f);
     if (accept) {
@@ -1419,9 +1442,8 @@ inline void adjust_time(threadgroup float* t,
         dt_new = max(dt_new, 0.2f * dt_p);
         dt_new = min(dt_new, 5.0f * dt_p);
         if (!finite_err) {
-            // the largest cut, as for any badly failed step; set explicitly,
-            // since pow, max and min are not relied on to handle a NaN or an
-            // infinite max_err (nor are they defined to under fast math)
+            // the largest cut, as for any badly failed step, set explicitly
+            // rather than through pow of an infinite max_err
             dt_new = 0.2f * dt_p;
         }
 
@@ -1450,18 +1472,15 @@ inline void adjust_time(threadgroup float* t,
         if (collisional && t[p] < tmax[p]) {
             dt_new = min(dt_new, tmax[p] - t[p]);
         }
-        // A non-finite error usually comes from a stage point thrown far off
-        // the orbit (where the table is extrapolated), which the cut above
-        // cures within a few attempts. Only a non-finite RHS at the particle's
-        // own state persists however small the step (see
-        // MAX_NONFINITE_ATTEMPTS); it would shrink dt to zero without
-        // advancing t, so after that many consecutive attempts the particle is
-        // marked with a NaN step, which the host reads as given up. The count
-        // saturates: a marked particle keeps failing until the dispatch ends.
-        const uchar count = finite_err ? (uchar)0
-                                       : (uchar)min((int)nonfinite[p] + 1, 255);
-        nonfinite[p] = count;
-        dt[p] = count >= MAX_NONFINITE_ATTEMPTS ? NAN : dt_new;
+        // A non-finite error comes from a trial step whose later stages land
+        // far off the orbit, outside the field table, where the extrapolated
+        // field overflows (a jump in the RHS, such as a wave profile's end,
+        // throws them there). The cut above brings the stages back toward
+        // the particle's state, where the RHS is finite, so the step
+        // succeeds within a few cuts. A state whose own RHS were non-finite
+        // would shrink dt without end; the host's collapsed-step check
+        // (DT_COLLAPSE_REL) stops that trace.
+        dt[p] = dt_new;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (collisional && accept && state_id == 0) {
@@ -1596,8 +1615,7 @@ kernel void setup_boozer(device const float* state_g [[buffer(0)]],
 // changes mu and the speed; it carries each particle's Philox draw count and
 // speed in rng_draws_g and v_tot_g. A collisionless one never touches them.
 // state_lo_g holds the state's compensation terms (adjust_time), laid out as
-// state_g, and nonfinite_g each particle's count of consecutive non-finite
-// step errors, from 0 (adjust_time).
+// state_g.
 //
 // The host regroups the particles still tracing into the first slots between
 // dispatches (slots_g, NO_PARTICLE-padded), so that finished ones stop
@@ -1623,7 +1641,6 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
                          device float* state_lo_g [[buffer(16)]],
                          device const uint* slots_g [[buffer(17)]],
                          device float* fsal_g [[buffer(18)]],
-                         device uchar* nonfinite_g [[buffer(19)]],
                          uint tid [[thread_index_in_threadgroup]],
                          uint group_bid [[threadgroup_position_in_grid]]) {
     // the block among all the trace's, whichever group of them this dispatch
@@ -1649,7 +1666,6 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
     threadgroup float block_t[PARTICLES_PER_BLOCK];
     threadgroup float block_t_lo[PARTICLES_PER_BLOCK];
     threadgroup float block_dt[PARTICLES_PER_BLOCK];
-    threadgroup uchar block_nonfinite[PARTICLES_PER_BLOCK];
     threadgroup float block_tmax[PARTICLES_PER_BLOCK];
     threadgroup float block_dtmax[PARTICLES_PER_BLOCK];
     threadgroup float block_mu[PARTICLES_PER_BLOCK];
@@ -1669,7 +1685,6 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
         }
         block_t[tid] = t_g[idx];
         block_dt[tid] = dt_g[idx];
-        block_nonfinite[tid] = nonfinite_g[idx];
         block_tmax[tid] = tmax_g[idx];
         block_dtmax[tid] = dtmax_g[idx];
         block_mu[tid] = mu_g[idx];
@@ -1734,9 +1749,8 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
                                          interp_pt, block_interpolants, saw, state_lo, P,
                                          tid);
         }
-        adjust_time(block_t, block_t_lo, block_dt, block_nonfinite, block_tmax, state,
-                    block_derivs, x_temp, has_left, block_dtmax, is_valid_arr,
-                    block_interpolants, block_mu,
+        adjust_time(block_t, block_t_lo, block_dt, block_tmax, state, block_derivs, x_temp,
+                    has_left, block_dtmax, is_valid_arr, block_interpolants, block_mu,
                     rng_draws, v_tot, coll_rate, coll, particle, solution_step,
                     state_lo, P, tid);
         // orders adjust_time's reads of derivs, and its first-same-as-last
@@ -1757,7 +1771,6 @@ kernel void trace_boozer(device float* state_g [[buffer(0)]],
             fsal_g[4*idx + i] = block_derivs[i*PARTICLES_PER_BLOCK + tid];
         }
         dt_g[idx] = block_dt[tid];
-        nonfinite_g[idx] = block_nonfinite[tid];
         has_left_g[idx] = has_left[tid] ? 1 : 0;
         if (collisional) {
             mu_g[idx] = block_mu[tid];

@@ -1446,7 +1446,7 @@ class TestMetalNonFiniteStepRetry(unittest.TestCase):
         B0.set_points(np.ascontiguousarray(self.stz))
         mus = (velocity**2 - self.vpar**2) / (2 * B0.modB()[:, 0])
         with warnings.catch_warnings():
-            warnings.simplefilter("error", RuntimeWarning)  # none may be given up
+            warnings.simplefilter("error", RuntimeWarning)  # and none warns
             res_tys, _ = trace_particles_boozer_perturbed_gpu(
                 cfield,
                 self.stz,
@@ -1478,9 +1478,9 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
     def setUp(self):
         self.n_metagrid_pts = 15
         filename = "examples/inputs/boozmn_aten_rescaled_low_res.nc"
-        self.bri, field, self.nfp = get_field(filename, self.n_metagrid_pts, True)
+        self.bri, self.field, self.nfp = get_field(filename, self.n_metagrid_pts, True)
         res = self.n_metagrid_pts
-        self.cfield = CatapultBoozerField(field, res, res, res, precision="single")
+        self.cfield = CatapultBoozerField(self.field, res, res, res, precision="single")
 
         stz = sample_test_points(100)
         inside = stz[:, 0] < 1.0
@@ -1503,58 +1503,73 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
         )
         return res_tys
 
-    def test_start_on_axis_is_given_up(self):
-        # a start on the magnetic axis makes the vacuum RHS NaN at the
-        # particle's own state (1/s at s = 0), which no step cut cures: after
-        # the kernel's 20 consecutive non-finite attempts (over more than one
-        # dispatch, the first being 8 steps) the particle is given up, with a
-        # warning, a NaN final row and no hit, while the others trace on
-        # exactly as they do without it
+    def test_start_on_axis_traces(self):
+        # On the magnetic axis, (x1, x2) = (0, 0): Metal's atan2(0, 0) is NaN
+        # and 1/s is inf there, and below s ~ 1e-19 x1*x1 + x2*x2 underflows.
+        # The kernel takes theta = 0 on the axis and rescales the tiny case,
+        # so both starts trace as the CPU tracer traces them. A collisionless
+        # trace ends up to one step past tmax, so each is compared with the
+        # CPU traced to the GPU's own end time. The other particles trace
+        # exactly as they do without these two.
         stz = self.stz.copy()
         stz[0] = 0.0
-        with self.assertWarnsRegex(
-            RuntimeWarning, r"1 of 13 particles were given up .* 0 \(t = 0 s\)"
-        ):
-            res_tys, res_hits = trace_particles_boozer_gpu(
-                self.cfield,
-                stz,
-                self.vpar,
-                tmax=self.tmax,
+        stz[1, 0] = 1e-25
+        tmax = 1e-6
+        res_tys, res_hits = trace_particles_boozer_gpu(
+            self.cfield,
+            stz,
+            self.vpar,
+            tmax=tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            forget_exact_path=True,
+        )
+        velocity = np.sqrt(2 * ENERGY / MASS)
+        for i in (0, 1):
+            final = res_tys[i][-1]
+            self.assertTrue(np.all(np.isfinite(final)), f"particle {i}")
+            self.assertEqual(len(res_hits[i]), 0, f"particle {i}")
+            cpu, _ = trace_particles_boozer(
+                self.field,
+                stz[i : i + 1],
+                self.vpar[i : i + 1],
+                tmax=final[0],
                 mass=MASS,
                 charge=CHARGE,
                 Ekin=ENERGY,
-                tol=1e-8,
+                tol=1e-10,
+                mode="gc_vac",
                 forget_exact_path=True,
             )
-        self.assertTrue(np.all(np.isnan(res_tys[0][-1])))
-        self.assertEqual(len(res_hits[0]), 0)
-        rest = self.trace(self.stz[1:], self.vpar[1:], self.tmax)
-        for i in range(1, 13):
-            np.testing.assert_array_equal(res_tys[i][-1], rest[i - 1][-1])
-            self.assertEqual(len(res_hits[i]), 0)
+            # (s, v_par); theta is ill-conditioned this close to the axis
+            np.testing.assert_allclose(final[1], cpu[0][-1][1], rtol=1e-3)
+            np.testing.assert_allclose(final[4], cpu[0][-1][4], atol=1e-5 * velocity)
+        rest = self.trace(self.stz[2:], self.vpar[2:], tmax)
+        for i in range(2, 13):
+            np.testing.assert_array_equal(res_tys[i][-1], rest[i - 2][-1])
 
-    def test_start_on_axis_is_given_up_when_saving(self):
-        # trajectory saving drops a given-up particle from later chunks (its
-        # NaN state cannot start one) and ends its trajectory with a NaN row
+    def test_start_on_axis_traces_when_saving(self):
+        # trajectory saving restarts each chunk from the last one's state;
+        # an axis start's chunks all trace
         stz = self.stz.copy()
         stz[0] = 0.0
-        with self.assertWarnsRegex(RuntimeWarning, "1 of 13 particles were given up"):
-            res_tys, res_hits = trace_particles_boozer_gpu(
-                self.cfield,
-                stz,
-                self.vpar,
-                tmax=self.tmax,
-                mass=MASS,
-                charge=CHARGE,
-                Ekin=ENERGY,
-                tol=1e-8,
-                dt_save=self.tmax / 4,
-            )
-        self.assertEqual(len(res_tys[0]), 2)  # the initial row, then the NaN one
-        self.assertTrue(np.all(np.isnan(res_tys[0][-1])))
+        res_tys, res_hits = trace_particles_boozer_gpu(
+            self.cfield,
+            stz,
+            self.vpar,
+            tmax=self.tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            dt_save=self.tmax / 4,
+        )
+        self.assertGreater(len(res_tys[0]), 2)
         self.assertEqual(len(res_hits[0]), 0)
-        for i in range(1, 13):
-            self.assertTrue(np.all(np.isfinite(res_tys[i])))
+        for i in range(13):
+            self.assertTrue(np.all(np.isfinite(res_tys[i])), f"particle {i}")
 
     def test_collapsed_step_raises(self):
         # a tolerance far finer than float32 resolves fails every error test,
