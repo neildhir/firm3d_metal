@@ -17,16 +17,14 @@ from simsopt.util.constants import (
 
 from firm3d.catapult.field import CatapultCartesianField
 from firm3d.catapult.tracing import trace_particles_cartesian_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.tracing_helpers import (
     initialize_velocity_uniform,
 )
-from firm3d.util.functions import gpu_example_precisions, in_github_actions
+from firm3d.util.functions import in_github_actions
 
-# trace in double precision by default; on the Metal backend (Apple GPUs, no
-# float64) run with --precision single
-(precision,) = gpu_example_precisions(
-    "Save GPU trajectories of alphas in the ATEN coil field."
-)
+# double precision, or single on the Metal backend (Apple GPUs, no float64)
+precision = "single" if on_metal() else "double"
 
 degree = 3  # degree of interpolant
 n = 30  # resolution of interpolant
@@ -110,7 +108,7 @@ with h5py.File("trajectories.h5", "w") as f:
 # are capped by the maximum step size, which the kernel sets from the field
 # at the start of each call, the two runs take different steps and differ
 # at the level of the integration error.
-res_tys_single, res_hits_single = trace_particles_cartesian_gpu(
+res_tys_whole, res_hits_whole = trace_particles_cartesian_gpu(
     field_gpu,
     xyz_inits,
     vpar_inits,
@@ -122,14 +120,14 @@ res_tys_single, res_hits_single = trace_particles_cartesian_gpu(
     forget_exact_path=True,
 )
 final_saved = np.array([traj[-1] for traj in res_tys])
-final_single = np.array([traj[-1] for traj in res_tys_single])
+final_whole = np.array([traj[-1] for traj in res_tys_whole])
 lost = np.array([len(hits) > 0 for hits in res_hits])
-lost_single = np.array([len(hits) > 0 for hits in res_hits_single])
+lost_whole = np.array([len(hits) > 0 for hits in res_hits_whole])
 print(
     f"Number of particles = {nparticles}, lost = {lost.sum()} "
-    f"(single trace: {lost_single.sum()})"
+    f"(single trace: {lost_whole.sum()})"
 )
-dx = np.linalg.norm(final_saved[:, 1:4] - final_single[:, 1:4], axis=1)
+dx = np.linalg.norm(final_saved[:, 1:4] - final_whole[:, 1:4], axis=1)
 print(
     f"|x_final(saved) - x_final(single trace)|: median {np.median(dx):.3e} m, "
     f"max {dx.max():.3e} m"

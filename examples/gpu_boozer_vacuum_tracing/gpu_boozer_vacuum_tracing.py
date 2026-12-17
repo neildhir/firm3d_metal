@@ -5,6 +5,7 @@ import pandas as pd
 
 from firm3d.catapult.field import CatapultBoozerField
 from firm3d.catapult.tracing import trace_particles_boozer_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.boozermagneticfield import (
     BoozerRadialInterpolant,
     InterpolatedBoozerField,
@@ -18,21 +19,14 @@ from firm3d.util.constants import (
     ALPHA_PARTICLE_MASS,
     FUSION_ALPHA_PARTICLE_ENERGY,
 )
-from firm3d.util.functions import (
-    PRECISION_SUFFIX,
-    gpu_example_precisions,
-    in_github_actions,
-    in_gpu_benchmark,
-    sigmav,
-)
+from firm3d.util.functions import in_github_actions, in_gpu_benchmark, sigmav
 import json
 import time
 
-# double then single precision by default, to compare them; on the Metal
-# backend (Apple GPUs, no float64) run with --precision single
-precisions = gpu_example_precisions(
-    "Trace alphas in the ARIES-CS vacuum field on the GPU.", compare=True
-)
+# double then single precision, to compare them; the Metal backend
+# (Apple GPUs, no float64) traces in single only
+precisions = ["single"] if on_metal() else ["double", "single"]
+PRECISION_SUFFIX = {"double": "dbl", "single": "flt"}  # result-key suffixes
 
 if in_gpu_benchmark:
     resolution, nparticles, tol, tmax = 15, 100000, 1e-6, 1e-2

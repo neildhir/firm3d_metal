@@ -4,6 +4,7 @@ import numpy as np
 
 from firm3d.catapult.field import CatapultBoozerField
 from firm3d.catapult.tracing import trace_particles_boozer_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.boozermagneticfield import (
     BoozerRadialInterpolant,
     InterpolatedBoozerField,
@@ -17,13 +18,10 @@ from firm3d.util.constants import (
     ALPHA_PARTICLE_MASS,
     FUSION_ALPHA_PARTICLE_ENERGY,
 )
-from firm3d.util.functions import gpu_example_precisions, in_github_actions, sigmav
+from firm3d.util.functions import in_github_actions, sigmav
 
-# trace in double precision by default; on the Metal backend (Apple GPUs, no
-# float64) run with --precision single
-(precision,) = gpu_example_precisions(
-    "Save GPU trajectories of alphas in the ATEN vacuum field."
-)
+# double precision, or single on the Metal backend (Apple GPUs, no float64)
+precision = "single" if on_metal() else "double"
 
 resolution = 5 if in_github_actions else 15  # Resolution for field interpolation
 nparticles = 100 if in_github_actions else 10000  # Number of particles to trace
@@ -102,7 +100,7 @@ with h5py.File("trajectories.h5", "w") as f:
 # are capped by the maximum step size, which the kernel sets from the field
 # at the start of each call, the two runs take different steps and differ
 # at the level of the integration error.
-res_tys_single, res_hits_single = trace_particles_boozer_gpu(
+res_tys_whole, res_hits_whole = trace_particles_boozer_gpu(
     field_gpu,
     stz_inits,
     vpar_inits,
@@ -114,14 +112,14 @@ res_tys_single, res_hits_single = trace_particles_boozer_gpu(
     forget_exact_path=True,
 )
 final_saved = np.array([traj[-1] for traj in res_tys])
-final_single = np.array([traj[-1] for traj in res_tys_single])
+final_whole = np.array([traj[-1] for traj in res_tys_whole])
 lost = np.array([len(hits) > 0 for hits in res_hits])
-lost_single = np.array([len(hits) > 0 for hits in res_hits_single])
+lost_whole = np.array([len(hits) > 0 for hits in res_hits_whole])
 print(
     f"Number of particles = {nparticles}, lost = {lost.sum()} "
-    f"(single trace: {lost_single.sum()})"
+    f"(single trace: {lost_whole.sum()})"
 )
-ds = np.abs(final_saved[:, 1] - final_single[:, 1])
+ds = np.abs(final_saved[:, 1] - final_whole[:, 1])
 print(
     f"|s_final(saved) - s_final(single trace)|: median {np.median(ds):.3e}, "
     f"max {ds.max():.3e}"

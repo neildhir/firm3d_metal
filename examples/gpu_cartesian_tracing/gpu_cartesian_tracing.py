@@ -17,24 +17,18 @@ from simsopt.util.constants import (
 
 from firm3d.catapult.field import CatapultCartesianField
 from firm3d.catapult.tracing import trace_particles_cartesian_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.tracing_helpers import (
     initialize_velocity_uniform,
 )
-from firm3d.util.functions import (
-    PRECISION_SUFFIX,
-    gpu_example_precisions,
-    in_github_actions,
-    in_gpu_benchmark,
-)
+from firm3d.util.functions import in_github_actions, in_gpu_benchmark
 import json
 import time
 
-# double then single precision by default, to compare them; on the Metal
-# backend (Apple GPUs, no float64) run with --precision single
-precisions = gpu_example_precisions(
-    "Trace alphas in the ATEN coil field in Cartesian coordinates on the GPU.",
-    compare=True,
-)
+# double then single precision, to compare them; the Metal backend
+# (Apple GPUs, no float64) traces in single only
+precisions = ["single"] if on_metal() else ["double", "single"]
+PRECISION_SUFFIX = {"double": "dbl", "single": "flt"}  # result-key suffixes
 
 degree = 3  # degree of interpolant
 resolution = 16  # resolution of interpolant

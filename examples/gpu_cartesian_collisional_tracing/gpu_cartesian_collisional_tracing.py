@@ -12,6 +12,7 @@ from simsopt.geo import SurfaceRZFourier
 
 from firm3d.catapult.field import CatapultCartesianField
 from firm3d.catapult.tracing import trace_particles_cartesian_with_collisions_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.boozermagneticfield import (
     BoozerRadialInterpolant,
     InterpolatedBoozerField,
@@ -30,22 +31,14 @@ from firm3d.util.constants import (
     FUSION_ALPHA_PARTICLE_ENERGY,
     PROTON_MASS,
 )
-from firm3d.util.functions import (
-    PRECISION_SUFFIX,
-    gpu_example_precisions,
-    in_github_actions,
-    in_gpu_benchmark,
-)
+from firm3d.util.functions import in_github_actions, in_gpu_benchmark
 import json
 import time
 
-# Collisions are traced in double precision by default; the Metal backend
-# (Apple GPUs, no float64) traces them in single, with --precision single.
-(precision,) = gpu_example_precisions(
-    "Trace alphas with collisions in the ATEN coil field in Cartesian "
-    "coordinates on the GPU."
-)
-sfx = PRECISION_SUFFIX[precision]
+# Collisions are traced in double precision, or in single on the Metal
+# backend (Apple GPUs, no float64).
+precision = "single" if on_metal() else "double"
+sfx = {"double": "dbl", "single": "flt"}[precision]
 
 degree = 3  # degree of interpolant
 order = 12  # order of coil curves
