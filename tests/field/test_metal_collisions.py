@@ -471,6 +471,35 @@ class TestMetalCollisionsBoozer(unittest.TestCase):
         ks = ks_2samp(v_cpu, v_gpu).statistic  # pyright: ignore[reportAttributeAccessIssue]
         self.assertLess(ks, 0.15, f"KS {ks:.3f}, seed {seed}")
 
+    def test_start_on_axis_traces(self):
+        """
+        Starts on the magnetic axis (s = 0) and below the s where
+        x1*x1 + x2*x2 underflows (1e-25) trace, and end close to a start at
+        s = 1e-12. Without collisions, so that the three differ only in their
+        start; a collisional trace lands exactly on tmax, so the end states
+        compare directly.
+        """
+        n, tmax = 3, 1e-6
+        stz = np.array([[0.0, 0.0, 0.3], [1e-25, 0.0, 0.3], [1e-12, 0.0, 0.3]])
+        out = trace_particles_boozer_with_collisions_gpu(
+            self.cfield,
+            stz,
+            -0.5 * V_ALPHA * np.ones(n),
+            backgrounds=zero_background(),
+            tmax=tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            rng_seed=0,
+        )
+        self.assertTrue(np.all(np.isfinite(out)))
+        np.testing.assert_array_equal(out[:, 0], tmax_as_float(tmax))
+        for i in (0, 1):
+            # (s, v_par, v); theta is ill-conditioned this close to the axis
+            np.testing.assert_allclose(out[i, 1], out[2, 1], rtol=1e-4)
+            np.testing.assert_allclose(out[i, 4:6], out[2, 4:6], atol=1e-5 * V_ALPHA)
+
     def test_double_precision_field_is_refused(self):
         double = CatapultBoozerField(self.field, RES, RES, RES, precision="double")
         with self.assertRaisesRegex(ValueError, "precision='single'"):

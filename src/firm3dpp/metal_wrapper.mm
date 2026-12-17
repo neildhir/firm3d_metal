@@ -1277,6 +1277,24 @@ static float tmax_as_float(double tmax) {
                             : f;
 }
 
+// Move Boozer starts closer to the magnetic axis than AXIS_S out to it, along
+// their own theta (0 on the axis itself, as the CPU tracer takes it). The
+// kernel divides by s = hypot(x1, x2), whose squares underflow below about
+// 1e-19; no trace resolves a distance this small.
+constexpr double AXIS_S = 1e-15;
+
+static void start_off_axis(vector<float>& state) {
+    for (size_t i = 0; i < state.size(); i += 4) {
+        const double s = std::hypot((double)state[i], (double)state[i + 1]);
+        if (s == 0.0) {
+            state[i] = (float)AXIS_S;
+        } else if (s < AXIS_S) {
+            state[i] = (float)(state[i] * (AXIS_S / s));
+            state[i + 1] = (float)(state[i + 1] * (AXIS_S / s));
+        }
+    }
+}
+
 static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams params,
                                   py::array_t<float>& init_pos,
                                   py::array_t<float>& vtang,
@@ -1305,6 +1323,9 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
                 state[4*i + j] = pos_arr[3*i + j];
             }
             state[4*i + 3] = vtang_arr[i];
+        }
+        if (params.rhs_id != RHS_CARTESIAN_VACUUM) {
+            start_off_axis(state);
         }
 
         double* tmax_arr = array_ptr(tmax);
@@ -1420,14 +1441,6 @@ static vector<float> trace_on_gpu(py::array_t<float>& quad_pts, TraceParams para
         auto regroup = [&]() {
             active_ids.clear();
             for (int i = 0; i < nparticles; ++i) {
-                if (std::isnan(dt_host[i])) {  // the kernel's mark (trace_step)
-                    throw std::runtime_error(
-                        "Metal tracing: particle " + std::to_string(i) +
-                        " hit a non-finite step error at t = " +
-                        std::to_string(t_host[i]) +
-                        " s (a NaN or infinite field or RHS, e.g. a start on the "
-                        "magnetic axis)");
-                }
                 if (!left_host[i] && t_host[i] < tmax_f[i]) {
                     if (!(dt_host[i] > DT_COLLAPSE_REL * tmax_f[i])) {
                         throw std::runtime_error(

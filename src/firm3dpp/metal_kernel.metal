@@ -239,6 +239,12 @@ inline void interpolate(int n,
     }
 }
 
+// atan2(y, x), with atan2(0, 0) = 0 as in C and CUDA: Metal's atan2 returns
+// NaN there, which made a start on the magnetic axis a NaN field and RHS.
+inline float atan2_axis(float y, float x) {
+    return (x == 0.0f && y == 0.0f) ? 0.0f : atan2(y, x);
+}
+
 // Guiding-center RHS in a vacuum Boozer field; pointers are pre-offset by the
 // particle index, as in cuda_kernel.cu::rhs_GC_BoozerVacuum.
 inline void rhs_boozer_vacuum(int deriv_id,
@@ -290,7 +296,7 @@ inline void rhs_boozer_general(int deriv_id,
     float x2 = x_temp[2*PARTICLES_PER_BLOCK];
 
     float s = sqrt(x1*x1 + x2*x2);
-    float theta = atan2(x2, x1);
+    float theta = atan2_axis(x2, x1);
     float v_par = x_temp[4*PARTICLES_PER_BLOCK];
 
     float modB = block_interpolants[0*PARTICLES_PER_BLOCK];
@@ -472,7 +478,7 @@ inline void rhs_boozer_vacuum_saw(int deriv_id,
         float inv_s = 1.0f / s;
         float cos_theta = x1*inv_s;
         float sin_theta = x2*inv_s;
-        float theta = atan2(x2, x1);
+        float theta = atan2_axis(x2, x1);
 
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
         float v_par = x_temp[4*PARTICLES_PER_BLOCK + p];
@@ -594,8 +600,8 @@ inline void rhs_boozer_nok_saw(int deriv_id,
         float x2 = x_temp[2*PARTICLES_PER_BLOCK + p];
 
         float s = sqrt(x1*x1 + x2*x2);
+        float theta = atan2_axis(x2, x1);
         float inv_s = 1.0f / s;
-        float theta = atan2(x2, x1);
         float cos_theta = x1*inv_s;
         float sin_theta = x2*inv_s;
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
@@ -788,7 +794,7 @@ inline void map_to_grid_boozer(threadgroup float* interp_pt,
     symmetry_exploited[tid] = x2 < 0.0f;
 
     // periodicity in the B-field with sin(theta) unchanged: atan2 in [-pi, pi]
-    float t = atan2(fabs(x2), x1);
+    float t = atan2_axis(fabs(x2), x1);
     interp_pt[PARTICLES_PER_BLOCK + tid] = t;
 
     float z = x_temp[3*PARTICLES_PER_BLOCK + tid]; // zeta
@@ -1360,6 +1366,11 @@ inline void adjust_time(threadgroup float* t,
         const float atol_i = (P.rescale_abstol != 0) && (state_id == 3)
                            ? P.atol * P.v_total : P.atol;
         error_elt = fabs(error_elt) / (atol_i + P.rtol*(fabs(state_i) + dt_p*fabs(deriv_i)));
+        // Metal's max returns the other argument when one is NaN, so a NaN
+        // in one state variable's error would drop out of the reduction
+        // below and the step could be accepted with a NaN in its state:
+        // count any non-finite error as infinite before reducing
+        error_elt = isfinite(error_elt) ? error_elt : INFINITY;
     }
 
     // maximum error across the 4 state variables of each particle
@@ -1367,7 +1378,9 @@ inline void adjust_time(threadgroup float* t,
     error_elt = max(error_elt, simd_shuffle_down(error_elt, 8));
 
     const float max_err = simd_shuffle(error_elt, (ushort)p);
-    const bool accept = active && (max_err <= 1.0f);
+    // infinite exactly when some stage's RHS was non-finite: a rejected step
+    const bool finite_err = isfinite(max_err);
+    const bool accept = active && finite_err && (max_err <= 1.0f);
     if (accept) {
         // the last stage's state is state + step, the 5th-order solution
         float new_val = x_temp[(state_id + 1)*PARTICLES_PER_BLOCK + p];
@@ -1402,6 +1415,11 @@ inline void adjust_time(threadgroup float* t,
         dt_new *= pow(max_err, exponent);
         dt_new = max(dt_new, 0.2f * dt_p);
         dt_new = min(dt_new, 5.0f * dt_p);
+        if (!finite_err) {
+            // the largest cut, as for any badly failed step, set explicitly
+            // rather than through pow of an infinite max_err
+            dt_new = 0.2f * dt_p;
+        }
 
         if (accept) {
             if (0.5f < max_err) {
@@ -1428,10 +1446,15 @@ inline void adjust_time(threadgroup float* t,
         if (collisional && t[p] < tmax[p]) {
             dt_new = min(dt_new, tmax[p] - t[p]);
         }
-        // A non-finite error (a NaN or infinite RHS) would otherwise shrink
-        // dt forever without advancing t: mark the particle with a NaN step,
-        // which the host reports as an error after this dispatch
-        dt[p] = isfinite(max_err) ? dt_new : NAN;
+        // A non-finite error comes from a trial step whose later stages land
+        // far off the orbit, outside the field table, where the extrapolated
+        // field overflows (a jump in the RHS, such as a wave profile's end,
+        // throws them there). The cut above brings the stages back toward
+        // the particle's state, where the RHS is finite, so the step
+        // succeeds within a few cuts. A state whose own RHS were non-finite
+        // would shrink dt without end; the host's collapsed-step check
+        // (DT_COLLAPSE_REL) stops that trace.
+        dt[p] = dt_new;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (collisional && accept && state_id == 0) {

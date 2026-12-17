@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -1403,6 +1404,69 @@ class TestMetalFluxFunctions(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_METAL, "Metal backend not available")
+class TestMetalNonFiniteStepRetry(unittest.TestCase):
+    """
+    A step whose error is non-finite is rejected and its step cut, like any
+    failed step, rather than ending the particle. These three alphas, under
+    the ATEN wave at ten times the examples' amplitude (dB/B = 5e-2), each
+    reach a step whose middle stages straddle s = 0.96, where the wave's
+    radial profile (tracing_with_AE/ae.npy) ends and its slope jumps to zero;
+    the large Dormand-Prince stage weights then throw a later stage outside
+    the field table, where the extrapolated field overflows float32. A kernel
+    that ended a particle at its first non-finite error gave these up at
+    t = 1.73e-6, 1.80e-6 and 4.79e-5 s.
+    """
+
+    # (s, theta, zeta) and v_par of the alphas
+    stz = np.array(
+        [
+            [0.10248651484270432, 4.249359273623096, 0.46023304300033957],
+            [0.20916606934019422, 5.248219442879349, 0.49451326039178095],
+            [0.20636339200007758, 0.9855471042781421, 0.4001081641839719],
+        ]
+    )
+    vpar = np.array([-11712772.492152767, 9218325.509524195, -12391981.543042371])
+
+    def test_strong_wave_steps_on_past_non_finite_errors(self):
+        res = 15
+        bri = BoozerRadialInterpolant(
+            "examples/inputs/boozmn_aten_rescaled.nc", 3, enforce_vacuum=True
+        )
+        B0 = InterpolatedBoozerField(
+            bri, 3, ns_interp=res, ntheta_interp=res, nzeta_interp=res
+        )
+        saw = ShearAlfvenWavesSuperposition.from_ae3d(
+            eigenvector=AE3DEigenvector.load_from_numpy(filename=AE_FILE),
+            B0=B0,
+            max_dB_normal_by_B0=5e-2,
+            minor_radius_meters=1.7,
+        )
+        cfield = CatapultPerturbedBoozerField(saw, res, res, res, precision="single")
+        velocity = np.sqrt(2 * ENERGY / MASS)
+        B0.set_points(np.ascontiguousarray(self.stz))
+        mus = (velocity**2 - self.vpar**2) / (2 * B0.modB()[:, 0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)  # and none warns
+            res_tys, _ = trace_particles_boozer_perturbed_gpu(
+                cfield,
+                self.stz,
+                self.vpar,
+                mus,
+                tmax=5e-5,
+                mass=MASS,
+                charge=CHARGE,
+                Ekin=ENERGY,
+                tol=1e-6,
+            )
+        for i, failed_at in enumerate((1.73e-6, 1.80e-6, 4.79e-5)):
+            final = res_tys[i][-1]
+            self.assertTrue(np.all(np.isfinite(final)), f"particle {i}")
+            # past where the earlier kernel gave it up, unless lost first
+            # (s = 1) on the way
+            self.assertTrue(final[0] > failed_at or final[1] >= 1.0, f"particle {i}")
+
+
+@unittest.skipUnless(HAS_METAL, "Metal backend not available")
 class TestMetalTracingEdgeCases(unittest.TestCase):
     """
     Degenerate inputs exercising the kernel's masking and chunking logic
@@ -1414,9 +1478,9 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
     def setUp(self):
         self.n_metagrid_pts = 15
         filename = "examples/inputs/boozmn_aten_rescaled_low_res.nc"
-        self.bri, field, self.nfp = get_field(filename, self.n_metagrid_pts, True)
+        self.bri, self.field, self.nfp = get_field(filename, self.n_metagrid_pts, True)
         res = self.n_metagrid_pts
-        self.cfield = CatapultBoozerField(field, res, res, res, precision="single")
+        self.cfield = CatapultBoozerField(self.field, res, res, res, precision="single")
 
         stz = sample_test_points(100)
         inside = stz[:, 0] < 1.0
@@ -1439,13 +1503,73 @@ class TestMetalTracingEdgeCases(unittest.TestCase):
         )
         return res_tys
 
-    def test_non_finite_step_error_raises(self):
-        # a start on the magnetic axis makes the vacuum RHS NaN (1/s at s = 0):
-        # the host must report it, not shrink that particle's step forever
+    def test_start_on_axis_traces(self):
+        # On the magnetic axis, (x1, x2) = (0, 0): Metal's atan2(0, 0) is NaN
+        # and 1/s is inf there, and below s ~ 1e-19 x1*x1 + x2*x2 underflows.
+        # The kernel takes theta = 0 on the axis and rescales the tiny case,
+        # so both starts trace as the CPU tracer traces them. A collisionless
+        # trace ends up to one step past tmax, so each is compared with the
+        # CPU traced to the GPU's own end time. The other particles trace
+        # exactly as they do without these two.
         stz = self.stz.copy()
         stz[0] = 0.0
-        with self.assertRaisesRegex(RuntimeError, "particle 0 hit a non-finite step"):
-            self.trace(stz, self.vpar, self.tmax)
+        stz[1, 0] = 1e-25
+        tmax = 1e-6
+        res_tys, res_hits = trace_particles_boozer_gpu(
+            self.cfield,
+            stz,
+            self.vpar,
+            tmax=tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            forget_exact_path=True,
+        )
+        velocity = np.sqrt(2 * ENERGY / MASS)
+        for i in (0, 1):
+            final = res_tys[i][-1]
+            self.assertTrue(np.all(np.isfinite(final)), f"particle {i}")
+            self.assertEqual(len(res_hits[i]), 0, f"particle {i}")
+            cpu, _ = trace_particles_boozer(
+                self.field,
+                stz[i : i + 1],
+                self.vpar[i : i + 1],
+                tmax=final[0],
+                mass=MASS,
+                charge=CHARGE,
+                Ekin=ENERGY,
+                tol=1e-10,
+                mode="gc_vac",
+                forget_exact_path=True,
+            )
+            # (s, v_par); theta is ill-conditioned this close to the axis
+            np.testing.assert_allclose(final[1], cpu[0][-1][1], rtol=1e-3)
+            np.testing.assert_allclose(final[4], cpu[0][-1][4], atol=1e-5 * velocity)
+        rest = self.trace(self.stz[2:], self.vpar[2:], tmax)
+        for i in range(2, 13):
+            np.testing.assert_array_equal(res_tys[i][-1], rest[i - 2][-1])
+
+    def test_start_on_axis_traces_when_saving(self):
+        # trajectory saving restarts each chunk from the last one's state;
+        # an axis start's chunks all trace
+        stz = self.stz.copy()
+        stz[0] = 0.0
+        res_tys, res_hits = trace_particles_boozer_gpu(
+            self.cfield,
+            stz,
+            self.vpar,
+            tmax=self.tmax,
+            mass=MASS,
+            charge=CHARGE,
+            Ekin=ENERGY,
+            tol=1e-8,
+            dt_save=self.tmax / 4,
+        )
+        self.assertGreater(len(res_tys[0]), 2)
+        self.assertEqual(len(res_hits[0]), 0)
+        for i in range(13):
+            self.assertTrue(np.all(np.isfinite(res_tys[i])), f"particle {i}")
 
     def test_collapsed_step_raises(self):
         # a tolerance far finer than float32 resolves fails every error test,
