@@ -239,26 +239,6 @@ inline void interpolate(int n,
     }
 }
 
-// cos(theta) and sin(theta) from the pseudo-Cartesian (x1, x2) = s (cos, sin).
-// Off the axis this is (x1, x2) / s as computed so far. On the axis, where
-// (x1, x2) = (0, 0), theta is taken as 0, as the CPU tracer does; and where
-// x1*x1 + x2*x2 underflows (s below about 1e-19), the pair is rescaled first.
-// Only those two cases, which gave NaN or inf before, take the other branches.
-inline float2 cos_sin_theta(float x1, float x2) {
-    const float inv_s = 1.0f / sqrt(x1*x1 + x2*x2);
-    if (isfinite(inv_s)) {
-        return float2(x1*inv_s, x2*inv_s);
-    }
-    const float m = max(fabs(x1), fabs(x2));
-    if (m == 0.0f) {
-        return float2(1.0f, 0.0f);
-    }
-    const float a = x1 / m;
-    const float b = x2 / m;
-    const float r = sqrt(a*a + b*b);
-    return float2(a / r, b / r);
-}
-
 // atan2(y, x), with atan2(0, 0) = 0 as in C and CUDA: Metal's atan2 returns
 // NaN there, which made a start on the magnetic axis a NaN field and RHS.
 inline float atan2_axis(float y, float x) {
@@ -278,10 +258,6 @@ inline void rhs_boozer_vacuum(int deriv_id,
     float x2 = x_temp[2*PARTICLES_PER_BLOCK];
 
     float inv_s = 1.0f / sqrt(x1*x1 + x2*x2);
-    // inv_s is inf on the axis and where s underflows; the original
-    // expressions are kept elsewhere, so their rounding is unchanged
-    const bool off_axis = isfinite(inv_s);
-    const float2 cs = cos_sin_theta(x1, x2);
     float v_par = x_temp[4*PARTICLES_PER_BLOCK];
 
     float modB = block_interpolants[0*PARTICLES_PER_BLOCK];
@@ -302,10 +278,8 @@ inline void rhs_boozer_vacuum(int deriv_id,
     float sdot = -dmodBdtheta*(fak1 * P.inv_psi0_charge);
     float tdot = dmodBds*(fak1 * P.inv_psi0_charge) + iota*(v_par*modB_inv_G);
 
-    derivs[(4*deriv_id + 0)*PARTICLES_PER_BLOCK] =
-        off_axis ? sdot*x1*inv_s - x2*tdot : sdot*cs.x - x2*tdot;
-    derivs[(4*deriv_id + 1)*PARTICLES_PER_BLOCK] =
-        off_axis ? sdot*x2*inv_s + x1*tdot : sdot*cs.y + x1*tdot;
+    derivs[(4*deriv_id + 0)*PARTICLES_PER_BLOCK] = sdot*x1*inv_s - x2*tdot;
+    derivs[(4*deriv_id + 1)*PARTICLES_PER_BLOCK] = sdot*x2*inv_s + x1*tdot;
     derivs[(4*deriv_id + 2)*PARTICLES_PER_BLOCK] = v_par*modB_inv_G;
     derivs[(4*deriv_id + 3)*PARTICLES_PER_BLOCK] = -(iota*dmodBdtheta + dmodBdzeta)*mu_val*modB_inv_G;
 }
@@ -501,9 +475,9 @@ inline void rhs_boozer_vacuum_saw(int deriv_id,
         float x2 = x_temp[2*PARTICLES_PER_BLOCK + p];
 
         float s = sqrt(x1*x1 + x2*x2);
-        const float2 cs = cos_sin_theta(x1, x2);
-        float cos_theta = cs.x;
-        float sin_theta = cs.y;
+        float inv_s = 1.0f / s;
+        float cos_theta = x1*inv_s;
+        float sin_theta = x2*inv_s;
         float theta = atan2_axis(x2, x1);
 
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
@@ -627,9 +601,9 @@ inline void rhs_boozer_nok_saw(int deriv_id,
 
         float s = sqrt(x1*x1 + x2*x2);
         float theta = atan2_axis(x2, x1);
-        const float2 cs = cos_sin_theta(x1, x2);
-        float cos_theta = cs.x;
-        float sin_theta = cs.y;
+        float inv_s = 1.0f / s;
+        float cos_theta = x1*inv_s;
+        float sin_theta = x2*inv_s;
         float zeta = x_temp[3*PARTICLES_PER_BLOCK + p];
         float v_par = x_temp[4*PARTICLES_PER_BLOCK + p];
 
