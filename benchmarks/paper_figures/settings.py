@@ -51,6 +51,11 @@ class Mac:
         """Its name in \\paperresult and record keys, e.g. "M1"."""
         return f"M{self.number}"
 
+    @property
+    def chip(self) -> str:
+        """Its chip, as its hardware record names it, e.g. "Apple M4"."""
+        return str(self.hardware[HARDWARE_KEYS.index("chip")])
+
     def matches(self, machine: dict[str, Any], tag: str | None) -> bool:
         """Whether a run's machine record (and tag, if it has one) is this Mac's."""
         same_tag = tag is None or tag == self.tag
@@ -76,6 +81,7 @@ class BenchmarkName:
 
 @dataclass(frozen=True)
 class Figures:
+    headline: tuple[str, ...]  # the opening figure's benchmarks, left to right
     scaling: tuple[str, ...]
     loss_curves: tuple[str, ...]
     loss_agreement: tuple[str, ...]
@@ -196,6 +202,7 @@ def load(path: Path) -> Settings:
         raise ValueError(f"benchmarks with an unknown group: {', '.join(bad)}")
     figures = figures_section(top["figures"])
     named = {
+        *figures.headline,
         *figures.scaling,
         *figures.loss_curves,
         *figures.loss_agreement,
@@ -242,6 +249,7 @@ def figures_section(raw: Any) -> Figures:
     f = _keys(
         raw,
         {
+            "headline",
             "scaling",
             "loss_curves",
             "loss_agreement",
@@ -252,6 +260,7 @@ def figures_section(raw: Any) -> Figures:
         },
     )
     return Figures(
+        headline=tuple(f["headline"]),
         scaling=tuple(f["scaling"]),
         loss_curves=tuple(f["loss_curves"]),
         loss_agreement=tuple(f["loss_agreement"]),

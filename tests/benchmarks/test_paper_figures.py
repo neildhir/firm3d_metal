@@ -25,6 +25,7 @@ from matplotlib.lines import Line2D
 from paper_figures import (
     agreement,
     data,
+    headline,
     latex,
     reference_cache,
     style,
@@ -51,6 +52,7 @@ FRESH = "studies/fresh/results/synthetic"  # a synthetic fresh-sample study
 # the fork's own filed studies, linked into the synthetic benchmarks folder
 REAL_STUDIES = ("loss-convergence", "outside-code")
 PDFS = (
+    "headline",
     "speedup_overview",
     "scaling",
     "metal_by_mac",
@@ -65,6 +67,14 @@ PDFS = (
     "study_saw_nok_fresh",
 )
 CPU_WALL_SCALE = 7.0  # support.write_loss_run's default: CPU wall over GPU wall
+# support.loss_results: the validation ensemble's GPU wall time [s], which
+# the CPU's is CPU_WALL_SCALE times
+VALIDATION_GPU_WALL = 20.0
+STUDY_N = 100_000  # particles of the synthetic cuda-100k study's traces
+STUDY_METAL_WALL = 30.0  # its Metal trace's wall time [s]
+# particles traced per second: the loss run's CPU leg, the study's Metal trace
+CPU_RATE = N / (VALIDATION_GPU_WALL * CPU_WALL_SCALE)
+METAL_RATE = STUDY_N / STUDY_METAL_WALL
 COMMIT = "0" * 40
 CREATED = "2026-12-09T12:00:00-08:00"  # when the synthetic runs were filed
 
@@ -95,6 +105,7 @@ def paper_config(tag: str = "neil") -> dict[str, Any]:
             CONSERVATION: {"name": "conservation", "group": "other"},
         },
         "figures": {
+            "headline": [LOSS],
             "scaling": [LOSS],
             "loss_curves": [LOSS],
             "loss_agreement": [LOSS],
@@ -132,17 +143,21 @@ def write_fresh_sample(root: Path) -> None:
         np.savez_compressed(folder / f"{leg}_final_states.npz", final_states=states)
 
 
-def write_study(root: Path) -> None:
+def write_study(root: Path, tmax_s: float = TMAX) -> None:
     """A cuda-100k result folder: one case file and the summary of one
-    collisionless case, Metal 3x slower than the A100 in double."""
+    collisionless case, STUDY_N particles traced for tmax_s, Metal 3x
+    slower than the A100 in double."""
     folder = root / STUDY
     folder.mkdir(parents=True)
-    case = {"machine": machine_record(), "commit": COMMIT}
+    case = {"machine": machine_record(), "commit": COMMIT, "tmax_s": tmax_s}
     (folder / f"{LOSS}.json").write_text(json.dumps(case))
     traces = [
-        {"label": "Metal single", "wall_s": 30.0, "n_lost": 100},
-        {"label": "CUDA double", "wall_s": 10.0, "n_lost": 101},
-        {"label": "CUDA single", "wall_s": 6.0, "n_lost": 99},
+        {"label": label, "wall_s": wall, "n_lost": lost, "nparticles": STUDY_N}
+        for label, wall, lost in (
+            ("Metal single", STUDY_METAL_WALL, 100),
+            ("CUDA double", 10.0, 101),
+            ("CUDA single", 6.0, 99),
+        )
     ]
     comparison = {
         "only_a": 5,
@@ -233,6 +248,11 @@ class TestMakePaperFigures(unittest.TestCase):
         self.assertEqual(
             provenance["figures"]["a100"], [{"run": STUDY, "commit": COMMIT}]
         )
+        # the opening figure draws the suite's run and the study
+        self.assertEqual(
+            [s["run"] for s in provenance["figures"]["headline"]],
+            [f"results/{LOSS}/run-loss", STUDY],
+        )
         self.assertIn("commit", provenance["fork"])
 
     def test_macros_carry_the_runs_numbers(self) -> None:
@@ -243,6 +263,11 @@ class TestMakePaperFigures(unittest.TestCase):
             (f"losschange/{LOSS}/M1", r"+0\%"),
             (f"a100-f64/{LOSS}/M1", "3.0"),
             (f"a100-f32/{LOSS}/M1", "5.0"),
+            # one benchmark: the least and the greatest ratio are the same
+            ("headline-speedup-min/M1", f"{METAL_RATE / CPU_RATE:.0f}"),
+            ("headline-speedup-max/M1", f"{METAL_RATE / CPU_RATE:.0f}"),
+            ("headline-a100-min/M1", "3.0"),
+            ("headline-a100-max/M1", "5.0"),
         ):
             self.assertIn(rf"\csname paperresult@{key}\endcsname{{{value}}}", macros)
 
@@ -439,6 +464,96 @@ class TestSpeedupOverview(unittest.TestCase):
         labels = [t.get_text() for t in legend.get_texts()]
         self.assertEqual(labels[:2], [m.label for m in settings.macs])
         self.assertIn(throughput.CAPPED_LABEL, labels)
+
+
+class TestHeadline(unittest.TestCase):
+    """The opening figure: per benchmark a bar for the Mac's CPU, its Metal
+    GPU and the A100 in each precision, each as tall as its rate."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        write_loss_run(results_dir(self.root) / LOSS, "run-loss", created=CREATED)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def figure(self) -> Any:
+        """The opening figure of the synthetic runs under root, unsaved."""
+        path = self.root / "paper.yaml"
+        path.write_text(yaml.safe_dump(paper_config()))
+        settings = paper_settings.load(path)
+        figures: dict[str, Any] = {}
+        with (
+            mock.patch.object(mp, "RESULTS_DIR", results_dir(self.root)),
+            mock.patch.object(mp, "BENCH_DIR", self.root),
+            mock.patch.object(
+                style, "save", lambda fig, out, name: figures.setdefault(name, fig)
+            ),
+        ):
+            headline.headline(settings, self.root)
+        return figures["headline"]
+
+    def test_each_bar_is_as_tall_as_its_trace_s_rate(self) -> None:
+        write_study(self.root)
+        (ax,) = self.figure().axes
+        bars = sorted(ax.patches, key=lambda b: b.get_x())
+        # the CPU traced N particles, the GPUs STUDY_N: the rates compare
+        np.testing.assert_allclose(
+            [b.get_height() for b in bars],
+            [CPU_RATE, METAL_RATE, STUDY_N / 10.0, STUDY_N / 6.0],
+            rtol=1e-12,
+        )
+        # logarithmic, from below the lowest rate: the CPU's bar shows too
+        self.assertEqual(ax.get_yscale(), "log")
+        low, high = ax.get_ylim()
+        self.assertLess(low, CPU_RATE)
+        self.assertGreater(high, STUDY_N / 6.0)
+        # the Mac's bars solid, the A100's hatched: no bar told by hue alone
+        self.assertEqual([b.get_hatch() for b in bars], [None, None, "xxxx", "////"])
+        self.assertEqual(
+            [t.get_text() for t in ax.texts],
+            [headline.rate_text(b.get_height()) for b in bars],
+        )
+
+    def test_the_panel_keeps_its_box_and_labels_whole_rates(self) -> None:
+        write_study(self.root)
+        (ax,) = self.figure().axes
+        self.assertTrue(all(ax.spines[side].get_visible() for side in ax.spines))
+        label = ax.yaxis.get_major_formatter()
+        self.assertEqual(label(10_000.0, 0), "$10{,}000$")
+        self.assertEqual(label(0.1, 1), "$0.1$")
+
+    def test_the_legend_names_each_bar_s_hardware_and_precision(self) -> None:
+        write_study(self.root)
+        (legend,) = self.figure().legends
+        self.assertEqual(
+            [t.get_text() for t in legend.get_texts()],
+            [
+                "CPU, Apple M4 (FP64)",
+                "Metal GPU, Apple M4 (FP32)",
+                "CUDA GPU, NVIDIA A100 (FP64)",
+                "CUDA GPU, NVIDIA A100 (FP32)",
+            ],
+        )
+
+    def test_a_cpu_leg_on_fewer_ranks_than_cores_is_daggered(self) -> None:
+        write_study(self.root)
+        with mock.patch.object(throughput, "cpu_capped", return_value=True):
+            fig = self.figure()
+        texts = [t.get_text() for t in fig.axes[0].texts]
+        self.assertEqual(
+            [t.endswith(throughput.CAPPED_MARK) for t in texts],
+            [True, False, False, False],
+        )
+        (legend,) = fig.legends
+        self.assertEqual(legend.get_texts()[-1].get_text(), throughput.CAPPED_LABEL)
+
+    def test_traces_of_different_tracing_times_stop_the_figure(self) -> None:
+        # a rate over another tracing time would not compare
+        write_study(self.root, tmax_s=10 * TMAX)
+        with self.assertRaisesRegex(ValueError, "their rates do not compare"):
+            self.figure()
 
 
 class TestCellFigures(unittest.TestCase):
@@ -653,6 +768,16 @@ class TestReferenceCache(unittest.TestCase):
 
 
 class TestHelpers(unittest.TestCase):
+    def test_a_rate_reads_to_two_figures_with_its_thousands_apart(self) -> None:
+        for rate, text in (
+            (9523.8, "$9{,}500$"),
+            (909.1, "$910$"),
+            (46.4, "$46$"),
+            (9.68, "$9.7$"),
+            (12_345_678.0, "$12{,}000{,}000$"),
+        ):
+            self.assertEqual(headline.rate_text(rate), text)
+
     def test_speedup_ticks_read_as_factors(self) -> None:
         fig, ax = plt.subplots()
         style.times_ticks(ax.yaxis)

@@ -39,6 +39,7 @@ from paper_figures import (
     agreement,
     appendix,
     collisions,
+    headline,
     latex,
     reference_cache,
     studies,
@@ -52,6 +53,7 @@ log = logging.getLogger("make_paper_figures")
 
 # figure name -> what draws it; each returns the runs it drew
 FIGURES: dict[str, Callable[[Settings, Path], list[dict[str, str | None]]]] = {
+    "headline": headline.headline,
     "speedup_overview": throughput.speedup_overview,
     "scaling": throughput.scaling,
     "metal_by_mac": throughput.metal_by_mac,

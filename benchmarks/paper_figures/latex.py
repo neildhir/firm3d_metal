@@ -10,7 +10,7 @@ import json
 import math
 from pathlib import Path
 
-from paper_figures import data, throughput
+from paper_figures import data, headline, throughput
 from paper_figures.data import Benchmark
 from paper_figures.settings import Mac, Settings
 from tooling.analysis import physics_check as phys
@@ -225,7 +225,8 @@ def macros(
     """\\paperresult keys: per benchmark and Mac the CPU leg's MPI ranks,
     the speedup and, for loss
     benchmarks, Metal's change in markers lost against the CPU; per
-    cuda-100k case and Mac, the A100's speedup over Metal."""
+    cuda-100k case and Mac, the A100's speedup over Metal; and the opening
+    figure's ratios (headline.macros)."""
     values = {"fork-commit": str(fork["commit"])[:8]}
     for b in benches:
         for m in b.macs:
@@ -254,6 +255,7 @@ def macros(
                 if label in walls:
                     ratio = walls["Metal single"] / walls[label]
                     values[f"a100-{tag}/{bench}/{mac.key}"] = f"{ratio:.1f}"
+    values |= headline.macros(settings)
     lines = [
         rf"\expandafter\def\csname paperresult@{k}\endcsname{{{v}}}"
         for k, v in sorted(values.items())

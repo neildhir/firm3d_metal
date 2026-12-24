@@ -62,6 +62,14 @@ benchmarks:
 
 # What each main-text figure shows.
 figures:
+  # the opening figure, particles traced per second on a Mac's CPU and Metal
+  # GPU and on the A100, one group of bars each: the collisionless benchmarks
+  # that the cuda-100k study (cuda_100k below) traces on both GPUs
+  headline:
+    - upstream-boozer-vacuum
+    - upstream-boozer-finitebeta
+    - upstream-saw
+    - upstream-saw-nok
   # wall time and speedup against the number of particles, one cell each: the
   # suite's first six benchmarks (figure 1's order), the collisionless ones
   scaling:
