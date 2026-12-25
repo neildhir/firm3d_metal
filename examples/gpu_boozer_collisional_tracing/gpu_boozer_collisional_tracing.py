@@ -3,6 +3,7 @@ import pandas as pd
 
 from firm3d.catapult.field import CatapultBoozerField
 from firm3d.catapult.tracing import trace_particles_boozer_with_collisions_gpu
+from firm3d.catapult.utils import on_metal
 from firm3d.field.boozermagneticfield import (
     BoozerRadialInterpolant,
     InterpolatedBoozerField,
@@ -24,6 +25,11 @@ from firm3d.util.functions import in_github_actions, in_gpu_benchmark, sigmav
 
 import json
 import time
+
+# Collisions are traced in double precision, or in single on the Metal
+# backend (Apple GPUs, no float64).
+precision = "single" if on_metal() else "double"
+sfx = {"double": "dbl", "single": "flt"}[precision]
 
 if in_gpu_benchmark:
     resolution, nparticles, tol, tmax = 15, 100000, 1e-6, 1e-2
@@ -97,13 +103,15 @@ backgrounds = [
     ),
 ]
 
-# The field is tabulated for the GPU once; collisions are traced in double
-# precision, so the field is built that way.
+# The field is tabulated for the GPU once, in the precision collisions are
+# traced in.
 start_setup = time.perf_counter()
-field_gpu = CatapultBoozerField(field, resolution, resolution, resolution)
-setup_time_dbl = time.perf_counter() - start_setup
+field_gpu = CatapultBoozerField(
+    field, resolution, resolution, resolution, precision=precision
+)
+setup_time = time.perf_counter() - start_setup
 
-start_dbl = time.perf_counter()
+start_trace = time.perf_counter()
 last_time = trace_particles_boozer_with_collisions_gpu(
     field_gpu,
     stz_inits,
@@ -116,7 +124,7 @@ last_time = trace_particles_boozer_with_collisions_gpu(
     tol=tol,
     rng_seed=0,
 )
-dbl_time = time.perf_counter() - start_dbl
+trace_time = time.perf_counter() - start_trace
 
 # The collisional output has seven columns rather than six: the total speed
 # is reported before the final step size, because collisions change it and
@@ -142,11 +150,11 @@ t_end = last_time[:, 0]
 v_end = last_time[:, 5]
 lost = t_end < tmax
 
-loss_fraction_dbl = lost.sum() / nparticles
+loss_fraction = lost.sum() / nparticles
 energy_loss = np.sum((v_end[lost] / v0) ** 2) / nparticles
 
 print(f"Number of particles= {nparticles}")
-print(f"Particle loss fraction: {loss_fraction_dbl:.3f}")
+print(f"Particle loss fraction: {loss_fraction:.3f}")
 print(f"Energy loss fraction: {energy_loss:.3f}")
 print(f"Mean energy fraction of confined: {np.mean((v_end[~lost] / v0) ** 2):.4f}")
 
@@ -155,15 +163,13 @@ timing_result = {
     "nparticles": nparticles,
     "tolerance": tol,
     "resolution": resolution,
-    "loss_fraction_dbl": loss_fraction_dbl,
-    # "loss_fraction_flt": loss_fraction_flt,
+    f"loss_fraction_{sfx}": loss_fraction,
     "tmax": tmax,
     "times": {
         "bri_setup": bri_time,
         "field_interpolation": ibf_time,
-        "catapult_setup": setup_time_dbl,
-        "tracing_dbl": dbl_time,
-        # "tracing_flt": flt_time,
+        "catapult_setup": setup_time,
+        f"tracing_{sfx}": trace_time,
     },
 }
 with open("gpu_boozer_collisional_tracing_results.json", "w") as f:
