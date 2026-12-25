@@ -85,8 +85,8 @@ v0 = np.sqrt(2 * FUSION_ALPHA_PARTICLE_ENERGY / ALPHA_PARTICLE_MASS)
 vpar_inits = initialize_velocity_uniform(v0, nparticles)
 
 # Tabulate the field and the boundary distance for the GPU in each precision,
-# then trace in it. As upstream does, each precision's table is built just
-# before its trace, and catapult_setup times the first one built.
+# then trace in it. Each precision's table is built just before its trace,
+# and catapult_setup times the first one built.
 setup_times, results, trace_times = {}, {}, {}
 for precision in precisions:
     start_setup = time.perf_counter()
